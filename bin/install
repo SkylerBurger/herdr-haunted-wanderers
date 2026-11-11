@@ -1,0 +1,27 @@
+#!/bin/zsh
+# Copies this repo's haunted files into Herdr's home (a restore). Never deletes anything there.
+# Pass --yes to skip the confirmation.
+set -euo pipefail
+
+HERDR=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
+REPO=${0:A:h:h}
+
+source "$REPO/bin/paths.zsh"
+
+[[ -d "$HERDR" ]] || { print -u2 "Herdr home not found: $HERDR"; exit 1; }
+print "This overwrites the haunted files in $HERDR with the repo's copies."
+if [[ ${1:-} != --yes ]]; then
+  read -q "?Continue? [y/N] " || { print; exit 1; }
+  print
+fi
+
+for p in $HAUNTED_PATHS; do
+  mkdir -p "$HERDR/${p:h}"
+  rsync -a --exclude '.DS_Store' "$REPO/$p" "$HERDR/${p:h}/"
+done
+
+print "Installed. Now run:"
+print "  herdr-app check $HERDR/mods/haunted-rooms"
+print "  herdr-app check $HERDR/mods/haunted-ghosts"
+print "  herdr-app check $HERDR/mods/haunted-wanderers"
+print "  herdr-app do layout.switch --name haunted"

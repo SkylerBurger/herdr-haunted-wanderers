@@ -1,0 +1,17 @@
+#!/bin/zsh
+# Copies the live haunted files from Herdr's home into this repo. Run after tweaking, then commit.
+set -euo pipefail
+
+HERDR=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
+REPO=${0:A:h:h}
+
+source "$REPO/bin/paths.zsh"
+
+for p in $HAUNTED_PATHS; do
+  [[ -e "$HERDR/$p" ]] || { print -u2 "missing in Herdr home: $p"; exit 1; }
+  mkdir -p "$REPO/${p:h}"
+  rsync -a --exclude 'gpui-kit.d.ts' --exclude 'jsconfig.json' --exclude '.DS_Store' "$HERDR/$p" "$REPO/${p:h}/"
+done
+
+print "Pulled haunted files from $HERDR"
+git -C "$REPO" status --short

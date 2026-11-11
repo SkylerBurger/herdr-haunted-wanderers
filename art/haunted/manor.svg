@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1200" width="1920" height="1200">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#07050b"/>
+      <stop offset="0.55" stop-color="#1a1028"/>
+      <stop offset="1" stop-color="#2a1a35"/>
+    </linearGradient>
+    <radialGradient id="moonglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#e9f5d0" stop-opacity="0.35"/>
+      <stop offset="0.4" stop-color="#b9d6a0" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#b9d6a0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moon" cx="0.42" cy="0.4" r="0.6">
+      <stop offset="0" stop-color="#f4f8e6"/>
+      <stop offset="1" stop-color="#cfdcb4"/>
+    </radialGradient>
+    <linearGradient id="fog" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8c7aa3" stop-opacity="0"/>
+      <stop offset="0.6" stop-color="#8c7aa3" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#4a3a5c" stop-opacity="0.35"/>
+    </linearGradient>
+    <radialGradient id="window" cx="0.5" cy="0.5" r="0.7">
+      <stop offset="0" stop-color="#ffd27a"/>
+      <stop offset="1" stop-color="#e08a2c"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1920" height="1200" fill="url(#sky)"/>
+
+  <g fill="#e9e3f5">
+    <circle cx="120" cy="90" r="1.6" opacity="0.7"/>
+    <circle cx="310" cy="210" r="1.2" opacity="0.5"/>
+    <circle cx="460" cy="70" r="1.8" opacity="0.8"/>
+    <circle cx="640" cy="160" r="1.1" opacity="0.5"/>
+    <circle cx="800" cy="50" r="1.5" opacity="0.6"/>
+    <circle cx="960" cy="230" r="1.2" opacity="0.4"/>
+    <circle cx="1080" cy="110" r="1.7" opacity="0.7"/>
+    <circle cx="1240" cy="40" r="1.3" opacity="0.6"/>
+    <circle cx="1820" cy="300" r="1.4" opacity="0.5"/>
+    <circle cx="1700" cy="60" r="1.6" opacity="0.7"/>
+    <circle cx="220" cy="330" r="1.1" opacity="0.4"/>
+    <circle cx="1150" cy="320" r="1.2" opacity="0.4"/>
+    <circle cx="560" cy="300" r="1.4" opacity="0.5"/>
+  </g>
+
+  <circle cx="1480" cy="230" r="330" fill="url(#moonglow)"/>
+  <circle cx="1480" cy="230" r="120" fill="url(#moon)"/>
+  <g fill="#b6c49c" opacity="0.55">
+    <circle cx="1440" cy="200" r="18"/>
+    <circle cx="1515" cy="265" r="24"/>
+    <circle cx="1500" cy="180" r="9"/>
+    <circle cx="1450" cy="275" r="11"/>
+  </g>
+
+  <g fill="#0d0912">
+    <path d="M1380 200 q14 -16 28 0 q14 -16 28 0 q-14 -4 -28 10 q-14 -14 -28 -10z"/>
+    <path d="M1560 300 q10 -12 20 0 q10 -12 20 0 q-10 -3 -20 8 q-10 -11 -20 -8z"/>
+    <path d="M1240 360 q12 -14 24 0 q12 -14 24 0 q-12 -4 -24 9 q-12 -13 -24 -9z"/>
+    <path d="M700 260 q9 -10 18 0 q9 -10 18 0 q-9 -3 -18 7 q-9 -10 -18 -7z"/>
+  </g>
+
+  <path d="M0 860 C240 780 420 800 640 830 C900 870 1100 790 1340 800 C1560 810 1760 850 1920 820 L1920 1200 L0 1200Z" fill="#150e1d"/>
+
+  <g fill="#0a0710">
+    <path d="M560 880 L560 600 L640 520 L720 600 L720 520 L700 520 L760 380 L820 520 L800 520 L800 560 L1100 560 L1100 500 L1080 500 L1140 330 L1200 500 L1180 500 L1180 600 L1260 600 L1260 470 L1320 420 L1380 470 L1380 880Z"/>
+    <rect x="1290" y="380" width="14" height="50"/>
+    <rect x="760" y="330" width="3" height="50"/>
+    <rect x="1139" y="285" width="3" height="50"/>
+    <path d="M840 560 L840 540 L860 540 L860 520 L880 540 L900 540 L900 560Z"/>
+    <path d="M980 560 L980 520 L1000 500 L1020 520 L1020 560Z"/>
+  </g>
+
+  <g fill="url(#window)">
+    <rect x="610" y="640" width="26" height="40" rx="13" ry="13" opacity="0.9"/>
+    <rect x="750" y="460" width="20" height="34" rx="10" ry="10" opacity="0.75"/>
+    <rect x="1128" y="420" width="22" height="36" rx="11" ry="11" opacity="0.95"/>
+    <rect x="880" y="640" width="30" height="46" opacity="0.6"/>
+    <rect x="1010" y="720" width="30" height="46" opacity="0.85"/>
+    <rect x="1305" y="520" width="24" height="40" rx="12" ry="12" opacity="0.7"/>
+  </g>
+  <g fill="#1f1529">
+    <rect x="940" y="640" width="30" height="46"/>
+    <rect x="820" y="720" width="30" height="46"/>
+    <rect x="1200" y="660" width="26" height="40"/>
+    <rect x="660" y="740" width="26" height="40"/>
+  </g>
+  <path d="M930 880 L930 800 Q960 770 990 800 L990 880Z" fill="#2b1d1a"/>
+
+  <g stroke="#08050c" stroke-linecap="round" fill="none">
+    <path d="M120 1000 C130 860 110 760 150 620" stroke-width="22"/>
+    <path d="M150 620 C170 560 230 520 280 500" stroke-width="10"/>
+    <path d="M148 700 C100 650 60 640 20 600" stroke-width="9"/>
+    <path d="M140 780 C200 740 250 740 310 700" stroke-width="7"/>
+    <path d="M280 500 C300 470 330 460 350 430" stroke-width="4"/>
+    <path d="M150 620 C140 560 110 520 100 470" stroke-width="5"/>
+    <path d="M20 600 C10 580 0 575 -10 570" stroke-width="4"/>
+    <path d="M1810 1000 C1800 880 1830 780 1790 660" stroke-width="20"/>
+    <path d="M1790 660 C1760 600 1700 580 1660 540" stroke-width="9"/>
+    <path d="M1795 740 C1850 700 1890 690 1930 650" stroke-width="8"/>
+    <path d="M1660 540 C1640 510 1620 500 1600 470" stroke-width="4"/>
+    <path d="M1790 660 C1800 600 1830 570 1840 520" stroke-width="5"/>
+  </g>
+
+  <g fill="#0c0811">
+    <path d="M300 940 l0 -60 q20 -24 40 0 l0 60z"/>
+    <path d="M400 960 l0 -40 l-12 0 l0 -10 l12 0 l0 -14 l10 0 l0 14 l12 0 l0 10 l-12 0 l0 40z"/>
+    <path d="M1520 950 l0 -54 q18 -22 36 0 l0 54z"/>
+    <path d="M1640 970 l0 -36 l-11 0 l0 -9 l11 0 l0 -13 l9 0 l0 13 l11 0 l0 9 l-11 0 l0 36z"/>
+  </g>
+  <g stroke="#0c0811" stroke-width="5">
+    <path d="M0 990 L1920 990"/>
+    <path d="M0 1020 L1920 1020"/>
+  </g>
+  <g fill="#0c0811">
+    <path d="M40 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+    <path d="M160 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+    <path d="M280 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+    <path d="M520 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+    <path d="M640 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+    <path d="M1300 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+    <path d="M1420 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+    <path d="M1760 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+    <path d="M1880 1040 l0 -80 l6 -14 l6 14 l0 80z"/>
+  </g>
+
+  <rect x="0" y="820" width="1920" height="380" fill="url(#fog)"/>
+  <g fill="#a594bb" opacity="0.08">
+    <ellipse cx="400" cy="1010" rx="520" ry="50"/>
+    <ellipse cx="1300" cy="1050" rx="640" ry="60"/>
+    <ellipse cx="900" cy="960" rx="380" ry="30"/>
+  </g>
+</svg>

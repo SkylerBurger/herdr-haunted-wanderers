@@ -1,0 +1,4 @@
+# Herdr rewrites these in every mod folder on start.
+gpui-kit.d.ts
+jsconfig.json
+.DS_Store
