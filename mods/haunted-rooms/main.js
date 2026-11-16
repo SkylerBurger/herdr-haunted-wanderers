@@ -38,7 +38,7 @@ const BACKDROP_VERSION = 2;
 const backdrop = (key) => `mods/haunted-rooms/backdrops/${key}-${BACKDROP_VERSION}.svg`;
 const GUEST = 30; // a creature's size in its room
 const GUEST_MARGIN = 8;
-// Round-trip times in ms, [shortest, longest]: shorter than the hallway's, the rooms are small.
+// Round-trip times in ms, [shortest, longest]: the rooms are small.
 const ROAM_PERIOD = [20000, 35000];
 const DRIFT_PERIOD = [30000, 45000];
 const BOB_PERIOD = [4000, 5500];
@@ -61,7 +61,7 @@ const ROOMS = [
   ["kitchen", "The Kitchen"], ["crypt", "The Crypt"], ["conservatory", "The Conservatory"], ["study", "The Study"],
 ];
 
-// The same kinds, picks and hash as haunted-ghosts and haunted-wanderers (mods can't
+// The same kinds, picks and hash as haunted-ghosts (mods can't
 // import each other): change them everywhere, in the same order.
 const CREATURES = { ghost: "Ghost", vampire: "Vampire", mummy: "Mummy", werewolf: "Werewolf", skeleton: "Skeleton", witch: "Witch", monster: "Monster", pumpkin: "Jack-o'-lantern" };
 const KEYS = Object.keys(CREATURES);
@@ -73,7 +73,7 @@ function hash(s) {
   return h;
 }
 
-// A number in [0, 1) per seed and salt (murmur3's finalizer, as in haunted-wanderers).
+// A number in [0, 1) per seed and salt (murmur3's finalizer: near-identical addresses land far apart).
 function frac(h, salt) {
   let x = (h ^ Math.imul(salt, 0x9e3779b9)) >>> 0;
   x ^= x >>> 16;
@@ -86,7 +86,7 @@ function frac(h, salt) {
 
 const between = ([lo, hi], f) => lo + (hi - lo) * f;
 
-// Rooms picked by hand, shared so haunted-wanderers can read them: { [spaceId]: roomKey }.
+// Rooms picked by hand, shared: { [spaceId]: roomKey }.
 const PICKS = "haunted.rooms";
 const roomIcon = (key) => `mods/haunted-rooms/rooms/${key}.svg`;
 

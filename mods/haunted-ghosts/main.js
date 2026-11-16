@@ -67,7 +67,7 @@ const RAIL_ICON = 22;
 const CREATURES = { ghost: "Ghost", vampire: "Vampire", mummy: "Mummy", werewolf: "Werewolf", skeleton: "Skeleton", witch: "Witch", monster: "Monster", pumpkin: "Jack-o'-lantern" };
 const KEYS = Object.keys(CREATURES);
 
-// Creatures picked and named by hand, shared so haunted-wanderers can read them:
+// Creatures picked and named by hand, shared so haunted-rooms can read them:
 // { [terminal address]: { kind?: creature key, name?: string } }.
 const PICKS = "haunted.creatures";
 const pickOf = (address) => shared(PICKS)?.[address] ?? {};

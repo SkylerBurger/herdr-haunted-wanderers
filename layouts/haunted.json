@@ -166,20 +166,6 @@
           "background": "#0b081099"
         },
         {
-          "id": "hallway",
-          "type": "block",
-          "size": {
-            "px": 56
-          },
-          "background": {
-            "image": "art/haunted/hallway.svg",
-            "fit": "cover"
-          },
-          "content": {
-            "mod": "haunted-wanderers"
-          }
-        },
-        {
           "id": "status",
           "type": "block",
           "content": {

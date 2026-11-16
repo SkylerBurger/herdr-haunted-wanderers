@@ -7,5 +7,4 @@ HAUNTED_PATHS=(
   art/haunted
   mods/haunted-rooms
   mods/haunted-ghosts
-  mods/haunted-wanderers
 )

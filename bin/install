@@ -23,5 +23,4 @@ done
 print "Installed. Now run:"
 print "  herdr-app check $HERDR/mods/haunted-rooms"
 print "  herdr-app check $HERDR/mods/haunted-ghosts"
-print "  herdr-app check $HERDR/mods/haunted-wanderers"
 print "  herdr-app do layout.switch --name haunted"
