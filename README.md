@@ -1,4 +1,4 @@
-# Haunted Wanderer
+# Herdr Haunted Wanderers
 
 A haunted-house reskin for the [Herdr](https://herdr.dev) desktop app. Spaces become rooms in the house, agents become named ghosts and monsters, and they wander their space's room while they work.
 
