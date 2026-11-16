@@ -3,9 +3,9 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { agents, spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -25,9 +25,25 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
-const ROOM_ICON = 28;
+const ROOM_ICON = 22;
 const RAIL_ICON = 22;
-const rowHeight = ({ tree }) => (tree ? 28 : ROOM_ICON + 16);
+// A room row is a little stage: its backdrop, the name and git line top left, and
+// the space's agents walking on the floor. The backdrops are drawn by
+// tools/room_backdrops.py at this size, floor starting at FLOOR.
+const ROOM_HEIGHT = 108;
+const FLOOR = 87;
+const BACKDROP_WIDTH = 960;
+// Herdr caches images by path: bump this with VERSION in tools/room_backdrops.py.
+const BACKDROP_VERSION = 2;
+const backdrop = (key) => `mods/haunted-rooms/backdrops/${key}-${BACKDROP_VERSION}.svg`;
+const GUEST = 30; // a creature's size in its room
+const GUEST_MARGIN = 8;
+// Round-trip times in ms, [shortest, longest]: shorter than the hallway's, the rooms are small.
+const ROAM_PERIOD = [20000, 35000];
+const DRIFT_PERIOD = [30000, 45000];
+const BOB_PERIOD = [4000, 5500];
+const BOB_HEIGHT = 2;
+const rowHeight = ({ tree }) => (tree ? 28 : ROOM_HEIGHT);
 const RAIL_CELL = RAIL_ICON + 14;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
@@ -45,6 +61,31 @@ const ROOMS = [
   ["kitchen", "The Kitchen"], ["crypt", "The Crypt"], ["conservatory", "The Conservatory"], ["study", "The Study"],
 ];
 
+// The same kinds, picks and hash as haunted-ghosts and haunted-wanderers (mods can't
+// import each other): change them everywhere, in the same order.
+const CREATURES = { ghost: "Ghost", vampire: "Vampire", mummy: "Mummy", werewolf: "Werewolf", skeleton: "Skeleton", witch: "Witch", monster: "Monster", pumpkin: "Jack-o'-lantern" };
+const KEYS = Object.keys(CREATURES);
+const MOODS = { working: "haunting", blocked: "rattling chains: needs you!", done: "laid to rest", idle: "slumbering" };
+
+function hash(s) {
+  let h = 0;
+  for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h;
+}
+
+// A number in [0, 1) per seed and salt (murmur3's finalizer, as in haunted-wanderers).
+function frac(h, salt) {
+  let x = (h ^ Math.imul(salt, 0x9e3779b9)) >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x85ebca6b);
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
+const between = ([lo, hi], f) => lo + (hi - lo) * f;
+
 // Rooms picked by hand, shared so haunted-wanderers can read them: { [spaceId]: roomKey }.
 const PICKS = "haunted.rooms";
 const roomIcon = (key) => `mods/haunted-rooms/rooms/${key}.svg`;
@@ -52,9 +93,7 @@ const roomIcon = (key) => `mods/haunted-rooms/rooms/${key}.svg`;
 // A hand-picked room wins; otherwise the space id is hashed (not its name, so renaming keeps its room).
 export function roomOf(id) {
   const picked = ROOMS.find(([key]) => key === shared(PICKS)?.[id]);
-  let h = 0;
-  for (const ch of String(id)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  const [key, label] = picked ?? ROOMS[h % ROOMS.length];
+  const [key, label] = picked ?? ROOMS[hash(id) % ROOMS.length];
   return { key, icon: roomIcon(key), label, picked: Boolean(picked) };
 }
 
@@ -91,6 +130,7 @@ export default class Spaces extends View {
     this.born = {};
     this.pressed = null;
     this.over = null;
+    this.roomWidth = 260; // every room row is as wide as the list; measured on draw
     this.machines = [];
     this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
     for (const state of Object.values(this.reconnecting)) state.busy = false;
@@ -294,11 +334,11 @@ export default class Spaces extends View {
     const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
     for (const r of list) {
       if (nested(r)) continue;
-      out.push({ ...r, tree: null });
+      out.push({ ...r, tree: null, host: r.w.id });
       if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
       placed.add(r.g.repo);
       const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
-      kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
+      kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─", host: r.w.id }));
     }
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
@@ -325,7 +365,14 @@ export default class Spaces extends View {
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
     const rows = this.ordered();
-    const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
+    // Each room's agents, its worktrees' included, in a steady order so each keeps its lane.
+    const hostOf = Object.fromEntries(rows.map((r) => [r.w.id, r.host]));
+    const guests = {};
+    for (const a of [...agents()].sort((x, y) => (x.address < y.address ? -1 : x.address > y.address ? 1 : 0))) {
+      const host = hostOf[a.space];
+      if (host) (guests[host] ??= []).push(a);
+    }
+    const draw = (r) => (collapsed ? this.compact(r, t) : this.row({ ...r, guests: guests[r.w.id] ?? [] }, t));
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
@@ -414,28 +461,20 @@ export default class Spaces extends View {
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree }, t) {
+  row({ w, i, g, tree, guests }, t) {
     const on = w.active;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
-    return v_flex()
+    const room = roomOf(w.id);
+    const frame = v_flex()
       .relative()
       .id(`space-${w.id}`)
-      .px(8)
       .h(rowHeight({ tree }))
       .flex_none()
-      .justify_center()
       .rounded(8)
-      .when(on, (el) => el.bg(t.selected))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
-      .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
-        div().absolute().left(0).right(0).h(2).bg(t.accent)
-          .when(fromIndex < i, line => line.bottom(0))
-          .when(fromIndex > i, line => line.top(0)),
-      ))
       .on_mouse_down("left", () => {
         this.pressed = w.id;
         this.over = w.id;
@@ -459,31 +498,105 @@ export default class Spaces extends View {
         } else if (from === w.id) run("space.select", { id: w.id });
         cx.notify();
       })
-      .on_mouse_down("right", () => this.menu(w))
-      .child(
-        h_flex()
-          .gap(9)
-          .items_center()
-          .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().id(`room-${w.id}`).size(ROOM_ICON + 4).flex_none().items_center().justify_center().rounded(6)
-            .cursor_pointer().hover(s => s.bg(t.hover)).tooltip(`${roomOf(w.id).label} · click to move rooms`)
-            // Stops the row's own press, so picking a room doesn't also start a drag or switch spaces.
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .on_click((_e, cx) => {
-              cx.stop_propagation();
-              openOverlay({ mod: "haunted-rooms", kind: "popup", width: 230, height: 360, props: { roomPicker: true, space: w.id } });
-            })
-            .child(svg(roomOf(w.id).icon).size(ROOM_ICON).text_color(fill))))
-          // Worktrees stay one line; rooms lead with their name and put the space and git details beneath.
-          .when(Boolean(tree), el => el
-            .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
-            .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()))
-          .when(!tree, el => el.child(v_flex().flex_1().min_w(0).gap(1)
-            .child(div().truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(roomOf(w.id).label))
-            .child(h_flex().min_w(0).gap(5).items_center().text_size(11.5).text_color(t.dim)
-              .child(div().flex_shrink(0).max_w(120).truncate().child(w.name))
-              .when(Boolean(g), el => el.child(this.gitTail(g, tree, w.name, t, true)))))),
-      );
+      .on_mouse_down("right", () => this.menu(w));
+    const dropLine = (el) => el.when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
+      div().absolute().left(0).right(0).h(2).bg(t.accent)
+        .when(fromIndex < i, line => line.bottom(0))
+        .when(fromIndex > i, line => line.top(0)),
+    ));
+
+    // Worktrees stay one line under their room.
+    if (tree) {
+      return dropLine(frame
+        .px(8)
+        .justify_center()
+        .when(on, (el) => el.bg(t.selected))
+        .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+        .child(h_flex().gap(9).items_center()
+          .pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim))
+          .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())));
+    }
+
+    // A room: its backdrop, the room's name and the space's details top left, its agents on the floor.
+    return dropLine(frame
+      .mb(6)
+      .overflow_hidden()
+      .border_1()
+      .border_color(on ? t.accent : t.border)
+      .when(!on, (el) => el.hover((s) => s.border_color(t.muted)))
+      .on_size_change((size, cx) => {
+        if (Math.abs(size.width - this.roomWidth) > 0.5) {
+          this.roomWidth = size.width;
+          cx.notify();
+        }
+      })
+      .child(image(backdrop(room.key)).absolute().left(0).top(0).w(BACKDROP_WIDTH).h(ROOM_HEIGHT).opacity(on ? 1 : 0.7))
+      .child(h_flex().relative().px(9).pt(7).gap(8).items_start()
+        .child(h_flex().id(`room-${w.id}`).size(ROOM_ICON + 4).flex_none().items_center().justify_center().rounded(5)
+          .cursor_pointer().hover(s => s.bg(t.hover)).tooltip(`${room.label} · click to move rooms`)
+          // Stops the row's own press, so picking a room doesn't also start a drag or switch spaces.
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            openOverlay({ mod: "haunted-rooms", kind: "popup", width: 230, height: 360, props: { roomPicker: true, space: w.id } });
+          })
+          .child(svg(room.icon).size(ROOM_ICON).text_color(fill)))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(15).font_semibold().text_color(t.foreground).child(room.label))
+          .child(h_flex().min_w(0).gap(5).items_center().text_size(12).text_color(t.muted)
+            .child(div().flex_shrink(0).max_w(130).truncate().child(w.name))
+            .when(Boolean(g), el => el.child(this.gitTail(g, tree, w.name, t, true))))))
+      .children(guests.map((a, n) => this.guest(t, a, n, guests.length))));
+  }
+
+  // One agent as its creature, walking its room's floor. Each owns a lane so resting
+  // ones don't overlap; working ones roam the whole room. Click one to go to its pane.
+  guest(t, a, lane, lanes) {
+    const h = hash(a.address);
+    // Kinds and names picked in haunted-ghosts win over the hash.
+    const pick = shared("haunted.creatures")?.[a.address] ?? {};
+    const key = CREATURES[pick.kind] ? pick.kind : KEYS[h % KEYS.length];
+    const title = pick.name ? `${pick.name} the ${CREATURES[key]}` : CREATURES[key];
+    const width = this.roomWidth - 2; // inside the border
+    const span = Math.max(0, width - GUEST - GUEST_MARGIN * 2);
+    const laneWidth = (width - GUEST_MARGIN * 2) / lanes;
+    const laneStart = GUEST_MARGIN + lane * laneWidth;
+    const laneSpan = Math.max(0, laneWidth - GUEST);
+    const home = laneStart + laneSpan * frac(h, 1);
+    const working = a.status === "working";
+    const roams = working || a.status === "idle";
+    const reach = working ? span * (0.4 + 0.4 * frac(h, 2)) : laneSpan * 0.5;
+    const start = working ? GUEST_MARGIN + (span - reach) * frac(h, 5) : laneStart + (laneSpan - reach) * frac(h, 5);
+    // Loops can't start partway through, so half of them walk the other way first.
+    const [from, to] = frac(h, 6) < 0.5 ? [start, start + reach] : [start + reach, start];
+    const period = between(working ? ROAM_PERIOD : DRIFT_PERIOD, frac(h, 3));
+    const sway = GUEST / 10;
+
+    const body = div()
+      .relative()
+      .when(working, (el) => el.loop("top", { from: BOB_HEIGHT, to: -BOB_HEIGHT, period: between(BOB_PERIOD, frac(h, 4)) }))
+      .when(a.status === "blocked", (el) => el.loop("left", { from: -sway / 2, to: sway / 2, period: 220 }))
+      .child(svg(`mods/haunted-ghosts/creatures/${key}.svg`).size(GUEST).text_color(t[a.status] ?? t.dim));
+
+    return div()
+      .id(`guest-${a.address}`)
+      .absolute()
+      .top(FLOOR - GUEST + 2) // feet just over the floor's edge
+      .left(roams ? from : home)
+      .cursor_pointer()
+      .tooltip(`${title} · ${a.tab_name || `tab ${a.tab_index + 1}`} · ${MOODS[a.status] ?? a.status}`)
+      // Stops the row's own press, so a click on a creature doesn't drag or switch spaces.
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        run("pane.focus", { pane: a.pane });
+      })
+      .when(roams, (el) => el.loop("left", { from, to, period }))
+      .when(a.status === "blocked", (el) => el.loop("opacity", { from: 0.35, to: 1, period: 700 }))
+      .when(a.status === "done", (el) => el.loop("opacity", { from: 0.65, to: 1, period: 2400 }))
+      .when(a.status === "idle", (el) => el.opacity(0.55))
+      .child(body);
   }
 
   compact({ w, i }, t) {
