@@ -10,9 +10,10 @@ The folders mirror Herdr's home (`~/.config/herdr-app/`), so each file goes back
 |---|---|
 | `themes/haunted.json` | Theme: near-black purple, ghost-green accent, candle-amber cursor |
 | `layouts/haunted.json` | The layout (cloned from Herdr's `main`): SVG manor and wood backgrounds by default, see-through terminals, gilded pane frames |
-| `layouts/haunted.png` | Preview shown in Settings → Look (`haunted.svg` is the old, unused one) |
+| `layouts/haunted.png` | Preview shown in Settings → Look, drawn by `tools/layout_preview.py` (`haunted.svg` is the old, unused one) |
 | `mods/haunted-rooms/` | "The House": each space is a room with its own backdrop, and its agents (its worktrees' too) walk the floor as their creatures. Click a room icon to move the space to another room, a creature to go to its pane. The picture button in its header opens Decorate (see below) (cloned from `spaces`) |
 | `tools/room_backdrops.py` | Draws the room backdrops into `mods/haunted-rooms/backdrops/`. Not copied into Herdr |
+| `tools/layout_preview.py` | Draws `layouts/haunted.png` from the default backgrounds with headless Chrome. Not copied into Herdr |
 | `mods/haunted-ghosts/` | "Ghosts & Ghouls": agents as creatures (cloned from `agents`). Click a creature to name it and choose its kind |
 | `art/haunted/` | The default backgrounds: `manor.svg` (main panel) and `wood.svg` (side panel). `hallway.svg` is the old hallway strip, kept as the Ballroom backdrop's model |
 
