@@ -2,3 +2,6 @@
 gpui-kit.d.ts
 jsconfig.json
 .DS_Store
+
+# Decorate copies each person's own background images here; they stay on their machine.
+art/haunted/custom/

@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { agents, spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, readTextFile, writeTextFile } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -104,6 +104,94 @@ function pickRoom(id, key) {
   setShared(PICKS, picks);
 }
 
+// The main and side panel backgrounds, picked like wallpaper in Decorate. The layout ships SVG
+// defaults (bin/pull keeps the repo's copy on them). Each panel's own images are whatever image
+// files are in its folder under art/haunted/custom/ (git ignores it): dropped on Decorate, or
+// put there with Finder. Dropped images keep their names, plus "-2" and so on if one is taken.
+// Herdr caches images by path, so a deleted name reused for another picture can show the old
+// one until Herdr restarts.
+const CUSTOM_ART = "art/haunted/custom";
+const ART = {
+  main: { label: "Main Panel", where: "behind everything", fallback: "art/haunted/manor.svg", folder: `${CUSTOM_ART}/main-panel`, node: (tree) => tree, tile: [128, 80] },
+  side: { label: "Side Panel", where: "behind the sidebar", fallback: "art/haunted/wood.svg", folder: `${CUSTOM_ART}/side-panel`, node: (tree) => find(tree, "sidebar"), tile: [40, 100] },
+};
+const IMAGE_TYPES = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);
+const extOf = (path) => /\.([^./]+)$/.exec(path)?.[1].toLowerCase();
+const artOf = (key, tree) => ART[key].node(tree)?.background?.image ?? null;
+const inFolder = (key, path) => path.startsWith(`${ART[key].folder}/`);
+
+// Points one background at `image` in the shown layout's file; Herdr reloads it on save.
+// Edits the file rather than running layout.set, which reorders every key and rounds numbers.
+async function setArt(key, image) {
+  const path = `${appHome()}/layouts/${shared("layout")}.json`;
+  const text = await readTextFile(path);
+  if (text == null) throw new Error(`No layout file at ${path}`);
+  const tree = JSON.parse(text);
+  const node = ART[key].node(tree);
+  if (!node) throw new Error("This layout has no sidebar");
+  const bg = node.background && typeof node.background === "object" ? node.background : {};
+  node.background = { ...bg, image, fit: bg.fit ?? "cover" };
+  await writeTextFile(path, JSON.stringify(tree, null, 2), text);
+  return image;
+}
+
+// The images in a panel's folder, by name, as paths from the app home.
+async function imagesOf(key) {
+  const listed = await exec("ls", [`${appHome()}/${ART[key].folder}`]);
+  if (listed.code !== 0) return [];
+  return listed.stdout.split("\n")
+    .filter((name) => IMAGE_TYPES.has(extOf(name)))
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }))
+    .map((name) => `${ART[key].folder}/${name}`);
+}
+
+// Copies `source` (an absolute path) into a panel's folder under its own name; returns its path.
+async function copyIn(key, source) {
+  if (!IMAGE_TYPES.has(extOf(source))) throw new Error(`${base(source)} isn't a PNG, JPEG, GIF, WebP or SVG`);
+  const dir = `${appHome()}/${ART[key].folder}`;
+  const made = await exec("mkdir", ["-p", dir]);
+  if (made.code !== 0) throw new Error(made.stderr.trim() || `Couldn't make ${dir}`);
+  const name = base(source);
+  const dot = name.lastIndexOf(".");
+  let free = name;
+  for (let n = 2; (await exec("test", ["-e", `${dir}/${free}`])).code === 0; n++) free = `${name.slice(0, dot)}-${n}${name.slice(dot)}`;
+  const copied = await exec("cp", [source, `${dir}/${free}`]);
+  if (copied.code !== 0) throw new Error(copied.stderr.trim() || `Couldn't copy ${name}`);
+  return `${ART[key].folder}/${free}`;
+}
+
+// Copies `source` into a panel's folder and shows it.
+async function addImage(key, source) {
+  return setArt(key, await copyIn(key, source));
+}
+
+// Shows `image` instead of `shown`. When `shown` isn't the default or in the panel's folder (the
+// layout was pointed at it by hand, or before Decorate existed), it's copied in first to stay pickable.
+async function pickImage(key, image, shown) {
+  if (shown !== ART[key].fallback && !inFolder(key, shown)) {
+    const source = shown.startsWith("/") ? shown : `${appHome()}/${shown}`;
+    // A file that's already gone has nothing to keep.
+    if ((await exec("test", ["-f", source])).code === 0) await copyIn(key, source);
+  }
+  return setArt(key, image);
+}
+
+// Opens the custom images folder in the system's file manager, making the panels' folders first.
+async function openCustomFolder() {
+  for (const art of Object.values(ART)) await exec("mkdir", ["-p", `${appHome()}/${art.folder}`]);
+  const opener = { macos: "open", windows: "explorer" }[window().platform] ?? "xdg-open";
+  await exec(opener, [`${appHome()}/${CUSTOM_ART}`]);
+}
+
+// Deletes an image from a panel's folder; if it's the one shown, the default takes its place first.
+async function deleteImage(key, image, shown) {
+  if (!inFolder(key, image)) throw new Error("Only images in the panel's folder can be deleted");
+  const now = image === shown ? await setArt(key, ART[key].fallback) : shown;
+  const removed = await exec("rm", ["-f", `${appHome()}/${image}`]);
+  if (removed.code !== 0) throw new Error(removed.stderr.trim() || `Couldn't delete ${base(image)}`);
+  return now;
+}
+
 // A space speaks up only when something in it needs you.
 export function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
@@ -116,6 +204,16 @@ export function tone(t, status) {
 export default class Spaces extends View {
   init(_props, cx) {
     if (props()?.roomPicker) return;
+    if (props()?.decorate) {
+      this.decorating = null; // the background being changed now
+      this.copies = { main: [], side: [] }; // key -> the images in its folder (imagesOf)
+      this.shownArt = {}; // key -> the image just set, until the reloaded layout shows it
+      this.decorateError = null; // { key, message }
+      this.loadCopies(cx);
+      // Images put in the folders with Finder show up while the window is open.
+      cx.timer.every(2000, (cx) => this.loadCopies(cx));
+      return;
+    }
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -646,9 +744,149 @@ export default class Spaces extends View {
       .child(item("pick-auto", null, "Let the house decide", !current.picked, null));
   }
 
+  loadCopies(cx) {
+    cx.spawn(async (cx) => {
+      let changed = false;
+      for (const key of Object.keys(ART)) {
+        let found = [];
+        try { found = await imagesOf(key); } catch {}
+        if (found.join("\n") !== this.copies[key].join("\n")) {
+          this.copies[key] = found;
+          changed = true;
+        }
+      }
+      if (changed) cx.notify();
+    });
+  }
+
+  // Runs one Decorate change at a time, keeping what it shows after or why it failed,
+  // then looks at the added images again.
+  decorateWith(key, job, cx) {
+    if (this.decorating) return;
+    this.decorating = key;
+    this.decorateError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        this.shownArt[key] = await job();
+      } catch (e) {
+        this.decorateError = { key, message: String(e?.message ?? e) };
+      }
+      try { this.copies[key] = await imagesOf(key); } catch {}
+      this.decorating = null;
+      cx.notify();
+    });
+  }
+
+  // The Decorate window: per background, a row of images to pick from (the default first,
+  // then the ones added, each deletable), and a drop target for adding more. A window, not
+  // a popup, so it stays open while an image is dragged over from Finder.
+  decorate(t) {
+    const { overlay } = props();
+    const tree = layout();
+    // Controls stop the press, or it would drag the window instead.
+    const stop = (_e, cx) => cx.stop_propagation();
+    const section = (key) => {
+      const art = ART[key];
+      const live = artOf(key, tree);
+      if (live === this.shownArt[key]) delete this.shownArt[key];
+      const shown = this.shownArt[key] ?? live ?? art.fallback;
+      const busy = this.decorating === key;
+      const error = this.decorateError?.key === key ? this.decorateError.message : null;
+      const [w, h] = art.tile;
+      // An image the layout points at from outside the panel's folder still shows, undeletable, until it's copied in (pickImage).
+      const images = [art.fallback, ...this.copies[key]];
+      if (!images.includes(shown)) images.push(shown);
+      const tile = (path) => {
+        const on = path === shown;
+        const added = this.copies[key].includes(path);
+        return div()
+          .id(`art-${path}`)
+          .relative()
+          .w(w)
+          .h(h)
+          .flex_none()
+          .rounded(5)
+          .overflow_hidden()
+          .border_2()
+          .border_color(on ? t.accent : t.border)
+          .cursor_pointer()
+          .when(!on, (el) => el.hover((s) => s.border_color(t.muted)))
+          .tooltip(path === art.fallback ? "The default" : added ? base(path) : `${base(path)}: copied into this panel's folder when you pick another`)
+          .on_mouse_down("left", stop)
+          .on_click((_e, cx) => !on && this.decorateWith(key, () => pickImage(key, path, shown), cx))
+          .child(image(path).size_full())
+          .when(added, (el) => el.child(div()
+            .id(`art-delete-${path}`)
+            .absolute()
+            .top(3)
+            .right(3)
+            .size(16)
+            .rounded(8)
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(t.popover)
+            .cursor_pointer()
+            .hover((s) => s.bg(t.hover))
+            .tooltip("Delete this image")
+            .on_mouse_down("left", stop)
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              this.decorateWith(key, () => deleteImage(key, path, shown), cx);
+            })
+            .child(svg("mods/workspace-chrome/x.svg").size(10).text_color(t.foreground))));
+      };
+      return v_flex()
+        .id(`decorate-${key}`)
+        .gap(8)
+        .p(10)
+        .rounded(8)
+        .border_1()
+        .border_color(t.border)
+        .on_drop(({ paths }, cx) => paths.length && this.decorateWith(key, () => addImage(key, paths[0]), cx))
+        .child(h_flex().gap(8).items_baseline()
+          .child(div().text_size(14).font_semibold().child(art.label))
+          .child(div().text_size(11.5).text_color(t.dim).child(art.where)))
+        .child(h_flex().flex_wrap().gap(8)
+          .children(images.map(tile))
+          .child(div().w(w).h(h).flex_none().rounded(5).border_2().border_dashed().border_color(t.border)
+            .flex().items_center().justify_center().tooltip("Drop an image anywhere here to add it")
+            .child(svg("mods/workspace-chrome/plus.svg").size(16).text_color(t.dim))))
+        .child(div().text_size(12).text_color(error ? t.blocked : t.muted)
+          .child(busy ? "Hanging it…" : error ?? "Click one to use it, or drop an image here to add it"));
+    };
+    return v_flex()
+      .w_full()
+      .p(12)
+      .gap(10)
+      .bg(t.popover)
+      .text_size(12.8)
+      .text_color(t.foreground)
+      .child(h_flex().items_center().justify_between()
+        .child(div().text_size(11.5).text_color(t.dim).child("Decorate the house"))
+        .child(div().id("decorate-close").size(22).flex().items_center().justify_center().rounded(6)
+          .cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_mouse_down("left", stop)
+          .on_click(() => closeOverlay(overlay))
+          .child(svg("mods/workspace-chrome/x.svg").size(14).text_color(t.muted))))
+      .child(section("main"))
+      .child(section("side"))
+      .child(h_flex()
+        .child(h_flex().id("decorate-folder").gap(6).px(4).py(2).rounded(5).items_center()
+          .text_size(12).text_color(t.muted).cursor_pointer()
+          .hover((s) => s.text_color(t.foreground).bg(t.hover))
+          .tooltip(`${appHome()}/${CUSTOM_ART}`)
+          .on_mouse_down("left", stop)
+          .on_click((_e, cx) => cx.spawn(async () => { try { await openCustomFolder(); } catch {} }))
+          .child(svg("mods/workspace-chrome/folder.svg").size(13))
+          .child("Open the images folder")));
+  }
+
   render() {
     const t = theme();
     if (props()?.roomPicker) return this.roomPicker(t);
+    if (props()?.decorate) return this.decorate(t);
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
@@ -666,8 +904,13 @@ export default class Spaces extends View {
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("The House"))
-        .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
+        .child(h_flex().gap(2)
+          .when(!collapsed, el => el.child(div().id("decorate").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+            .tooltip("Decorate: your own panel backgrounds")
+            .on_click(() => openOverlay({ mod: "haunted-rooms", kind: "window", key: "haunted-decorate", width: 440, props: { decorate: true } }))
+            .child(svg("mods/haunted-rooms/decorate.svg").size(14))))
+          .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14)))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children(this.grouped(t, collapsed)));
