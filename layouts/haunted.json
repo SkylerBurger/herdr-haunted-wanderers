@@ -70,7 +70,7 @@
       "min": 44,
       "max": 480,
       "background": {
-        "image": "art/haunted/wood-dark-2.jpg",
+        "image": "art/haunted/wood.svg",
         "fit": "cover"
       },
       "resizable": false,
@@ -181,7 +181,7 @@
     }
   ],
   "background": {
-    "image": "art/haunted/haunted_house.png",
+    "image": "art/haunted/manor.svg",
     "fit": "cover"
   },
   "terminal_padding": [

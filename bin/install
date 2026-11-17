@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Copies this repo's haunted files into Herdr's home (a restore). Never deletes anything there.
+# Copies this repo's haunted files into Herdr's home (a restore). Never deletes anything there,
+# and keeps the house and wood images your layout already uses.
 # Pass --yes to skip the confirmation.
 set -euo pipefail
 
@@ -9,16 +10,29 @@ REPO=${0:A:h:h}
 source "$REPO/bin/paths.zsh"
 
 [[ -d "$HERDR" ]] || { print -u2 "Herdr home not found: $HERDR"; exit 1; }
-print "This overwrites the haunted files in $HERDR with the repo's copies."
+print "This overwrites the haunted files in $HERDR with the repo's copies (your background images are kept)."
 if [[ ${1:-} != --yes ]]; then
   read -q "?Continue? [y/N] " || { print; exit 1; }
   print
 fi
 
+live=$HERDR/$HAUNTED_LAYOUT
+kept=()
+[[ -f "$live" ]] && kept=("${(@f)$(haunted_backgrounds "$live")}")
+
 for p in $HAUNTED_PATHS; do
   mkdir -p "$HERDR/${p:h}"
   rsync -a --exclude '.DS_Store' "$REPO/$p" "$HERDR/${p:h}/"
 done
+
+# Put back the images the live layout used, unless one is missing (then the default stays).
+if (( ${#kept} == 2 )); then
+  house=$kept[1] wood=$kept[2]
+  [[ $house != null && -e "$HERDR/$house" ]] || house=$DEFAULT_HOUSE_IMAGE
+  [[ $wood != null && -e "$HERDR/$wood" ]] || wood=$DEFAULT_WOOD_IMAGE
+  set_haunted_backgrounds "$live" "$house" "$wood"
+  print "Kept backgrounds: $house, $wood"
+fi
 
 print "Installed. Now run:"
 print "  herdr-app check $HERDR/mods/haunted-rooms"
