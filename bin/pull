@@ -11,7 +11,7 @@ source "$REPO/bin/paths.zsh"
 for p in $HAUNTED_PATHS; do
   [[ -e "$HERDR/$p" ]] || { print -u2 "missing in Herdr home: $p"; exit 1; }
   mkdir -p "$REPO/${p:h}"
-  rsync -a --exclude 'gpui-kit.d.ts' --exclude 'jsconfig.json' --exclude '.DS_Store' "$HERDR/$p" "$REPO/${p:h}/"
+  rsync -a --exclude 'gpui-kit.d.ts' --exclude 'jsconfig.json' --exclude '.DS_Store' --exclude '/haunted/custom/' "$HERDR/$p" "$REPO/${p:h}/"
 done
 
 set_haunted_backgrounds "$REPO/$HAUNTED_LAYOUT" $DEFAULT_HOUSE_IMAGE $DEFAULT_WOOD_IMAGE
