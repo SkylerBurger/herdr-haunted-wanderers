@@ -8,6 +8,7 @@ together whenever the art changes.
   python3 tools/room_backdrops.py
 """
 
+import math
 import random
 from pathlib import Path
 
@@ -20,7 +21,8 @@ FLOOR = 58  # where the floor starts, before scaling; creatures stand on it
 SCALE = 1.5
 # How far each scene moves left, before scaling, so its best part is in a ~280px row.
 SHIFTS = {"library": 150, "attic": 310, "cellar": 330, "ballroom": 200,
-          "kitchen": 290, "crypt": 180, "conservatory": 280, "study": 262}
+          "kitchen": 290, "crypt": 180, "conservatory": 280, "study": 262,
+          "laboratory": 225, "graveyard": 190}
 OUT = Path(__file__).resolve().parent.parent / "mods/haunted-rooms/backdrops"
 
 # Shared with the hallway: candle amber, aged gold, bone white.
@@ -303,9 +305,128 @@ def study(rng):
     svg("study", defs, "".join(body))
 
 
+def laboratory(rng):
+    # Stone walls, a pair of sparking coils, the slab, and a bench of glowing glassware.
+    VOLT = "#a8d8ff"
+    defs = (glow("volt", VOLT, 0.3) + glow("brew", "#7dff6a", 0.28) + glow("potion", "#c77dff", 0.24))
+    body = [f'<rect width="{W}" height="{H}" fill="#0f1212"/>']
+    for row, y in enumerate(range(0, FLOOR, 12)):
+        off = 0 if row % 2 else -18
+        for x in range(off, W, 36):
+            body.append(f'<rect x="{x + 1}" y="{y + 1}" width="34" height="10" rx="1" fill="{rng.choice(["#161b1a", "#181d1c", "#141918", "#1a1f1d"])}"/>')
+    # Copper pipes along the ceiling, with a dripping joint.
+    body.append(f'<path d="M0 5 H{W}" stroke="#5a3a22" stroke-width="2.5"/>')
+    body.append(f'<path d="M0 9 H{W}" stroke="#3e2818" stroke-width="1.5"/>')
+    for x in (230, 380, 520):
+        body.append(f'<rect x="{x - 2}" y="3" width="4" height="8" fill="#7a5030"/>')
+    # Two coils with lightning jumping between them.
+    body.append('<circle cx="290" cy="22" r="40" fill="url(#volt)"/>')
+    for x in (250, 330):
+        body.append(f'<path d="M{x - 9} {FLOOR} h18 l-2 -5 h-14z" fill="#2a2a30"/>')
+        body.append(f'<path d="M{x - 5} {FLOOR - 5} L{x - 2} 22 h4 L{x + 5} {FLOOR - 5}z" fill="#3a2414"/>')
+        for y in range(24, FLOOR - 6, 3):
+            body.append(f'<path d="M{x - 3.5 + (y - 22) * 0.08} {y} h{7 - (y - 22) * 0.16}" stroke="#a8743c" stroke-width="1"/>')
+        body.append(f'<ellipse cx="{x}" cy="19" rx="9" ry="3.5" fill="#6a6e78" stroke="#9aa0aa" stroke-width="0.8"/>')
+    for wobble in (0, 1):
+        pts = [(259, 19)]
+        for i in range(1, 6):
+            pts.append((259 + i * 10.4, 19 + rng.uniform(-6, 6)))
+        pts.append((321, 19))
+        d = "M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in pts)
+        body.append(f'<path d="{d}" stroke="{VOLT if wobble else "#ffffff"}" stroke-width="{1.4 if wobble else 0.6}" fill="none" opacity="{0.7 if wobble else 0.95}"/>')
+    body.append(f'<path d="M330 15 l-4 -5 3 -1 -5 -6" stroke="{VOLT}" stroke-width="0.8" fill="none" opacity="0.7"/>')
+    # The big switch and a gauge panel on the wall.
+    body.append('<rect x="200" y="18" width="18" height="24" rx="1" fill="#22262a" stroke="#3a3f46" stroke-width="1"/>')
+    body.append('<path d="M209 34 L203 21" stroke="#9aa0aa" stroke-width="1.5"/><circle cx="203" cy="21" r="1.8" fill="#8a1c1c"/>')
+    body.append('<rect x="205" y="33" width="8" height="3" fill="#3a3f46"/>')
+    for x, a in ((356, -30), (372, 20)):
+        body.append(f'<circle cx="{x}" cy="24" r="6" fill="#d8d0b8" stroke="#5a3a22" stroke-width="1.5"/>')
+        body.append(f'<path d="M{x} 24 l{4 * math.sin(math.radians(a)):.2f} {-4 * math.cos(math.radians(a)):.2f}" stroke="#8a1c1c" stroke-width="0.9"/>')
+    # The slab, something under a sheet, and a cable running to the coils.
+    body.append(f'<path d="M330 {FLOOR - 2} q20 4 32 -10" stroke="#141414" stroke-width="1.5" fill="none"/>')
+    body.append(f'<rect x="358" y="{FLOOR - 15}" width="60" height="3" fill="#3a3f46"/>')
+    body.append(f'<rect x="362" y="{FLOOR - 12}" width="3" height="12" fill="#2a2e34"/><rect x="411" y="{FLOOR - 12}" width="3" height="12" fill="#2a2e34"/>')
+    body.append(f'<path d="M360 {FLOOR - 15} q2 -7 10 -7 q4 -3 8 0 q14 -1 22 2 q8 0 14 2 l2 3z" fill="#c8c0b0" opacity="0.9"/>')
+    body.append(f'<path d="M413 {FLOOR - 15} q2 -3 4 -4 M413 {FLOOR - 13} l4 -2" stroke="#4a6a4a" stroke-width="1.2" fill="none"/>')
+    # The bench: flasks, a test-tube rack, coiled tubing.
+    body.append('<circle cx="470" cy="38" r="26" fill="url(#brew)"/>')
+    body.append('<circle cx="508" cy="38" r="20" fill="url(#potion)"/>')
+    body.append(f'<rect x="440" y="{FLOOR - 14}" width="96" height="3" fill="#3a2414"/>')
+    body.append(f'<rect x="444" y="{FLOOR - 11}" width="3" height="11" fill="#2a1a10"/><rect x="529" y="{FLOOR - 11}" width="3" height="11" fill="#2a1a10"/>')
+    bench = FLOOR - 14
+    body.append(f'<path d="M466 {bench - 18} h6 v6 a8 8 0 1 1 -6 0z" fill="#3fbf4a" fill-opacity="0.55" stroke="#9ad8a0" stroke-width="0.8"/>')
+    body.append(f'<path d="M503 {bench - 16} h5 v5 l6 11 h-17 l6 -11z" fill="#9a4fd0" fill-opacity="0.55" stroke="#c8a8e0" stroke-width="0.8"/>')
+    body.append(f'<rect x="520" y="{bench - 6}" width="12" height="6" fill="#2a1a10"/>')
+    for i, c in enumerate(("#d8463a", "#3fbf4a", "#e8c04a")):
+        body.append(f'<rect x="{521.5 + i * 3.6}" y="{bench - 11}" width="2" height="9" rx="1" fill="{c}" opacity="0.7"/>')
+    for _ in range(6):
+        body.append(f'<circle cx="{469 + rng.uniform(-3, 3):.1f}" cy="{bench - 20 - rng.uniform(0, 12):.1f}" r="{rng.choice([0.6, 0.9, 1.1])}" fill="#9ad8a0" opacity="0.6"/>')
+    body.append(f'<path d="M472 {bench - 18} q8 -14 16 -6 q6 6 14 -2 q4 -4 8 0" stroke="#9aa0aa" stroke-width="0.8" fill="none" opacity="0.7"/>')
+    body.append(f'<path d="M452 {bench} v-8 h6 v8" fill="#2a2e34"/><path d="M455 {bench - 8} v-4" stroke="#9aa0aa" stroke-width="0.8"/>')
+    body.append(f'<path d="M455 {bench - 13} q-2 2 0 3 q2 -1 0 -3z" fill="#4aa8ff" opacity="0.8"/>')
+    # Flagstones.
+    body.append(f'<rect y="{FLOOR}" width="{W}" height="{H - FLOOR}" fill="#151918"/>')
+    for x in range(0, W, 24):
+        body.append(f'<rect x="{x + rng.randint(0, 5)}" y="{FLOOR}" width="1" height="{H - FLOOR}" fill="#0a0c0c"/>')
+    body.append(f'<rect y="{FLOOR + 7}" width="{W}" height="0.8" fill="#0a0c0c"/>')
+    body.append(f'<rect y="{FLOOR - 1}" width="{W}" height="1" fill="#2a302e"/>')
+    svg("laboratory", defs, "".join(body))
+
+
+def graveyard(rng):
+    # Outdoors: a moonlit sky over a fence, tombstones, and fog along the ground.
+    defs = ('<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">'
+            '<stop offset="0" stop-color="#070a14"/><stop offset="1" stop-color="#18203a"/></linearGradient>'
+            + glow("moon", "#c8d4f0", 0.3) + glow("fog", "#b8c0d0", 0.22))
+    body = [f'<rect width="{W}" height="{H}" fill="url(#sky)"/>']
+    for _ in range(26):
+        body.append(f'<circle cx="{rng.randint(0, W)}" cy="{rng.randint(2, 36)}" r="{rng.choice([0.5, 0.7, 0.9])}" fill="#d8e0f0" opacity="{rng.choice([0.4, 0.6, 0.9])}"/>')
+    body.append('<circle cx="340" cy="18" r="46" fill="url(#moon)"/>')
+    body.append('<circle cx="340" cy="18" r="11" fill="#e8e4d0"/>')
+    body.append('<circle cx="336" cy="15" r="2.2" fill="#cfc9b0"/><circle cx="344" cy="22" r="1.6" fill="#cfc9b0"/><circle cx="343" cy="13" r="1" fill="#cfc9b0"/>')
+    # Hills, a dead tree, and an iron fence.
+    body.append(f'<path d="M0 {FLOOR - 14} Q80 {FLOOR - 26} 170 {FLOOR - 16} T360 {FLOOR - 18} T540 {FLOOR - 14} T{W} {FLOOR - 20} V{FLOOR} H0z" fill="#0e1320"/>')
+    body.append(f'<path d="M252 {FLOOR} q2 -18 -1 -34 M251 {FLOOR - 22} q-8 -4 -12 -12 M250 {FLOOR - 30} q6 -6 14 -8 M262 {FLOOR - 38} q4 -2 6 -6 M242 {FLOOR - 33} q-4 -2 -5 -6" stroke="#06080e" stroke-width="2.2" fill="none" stroke-linecap="round"/>')
+    body.append(f'<path d="M0 {FLOOR - 13} H{W} M0 {FLOOR - 4} H{W}" stroke="#05070c" stroke-width="1"/>')
+    for x in range(2, W, 7):
+        body.append(f'<path d="M{x} {FLOOR} V{FLOOR - 16} l-1.2 1.6 M{x} {FLOOR - 16} l1.2 1.6" stroke="#05070c" stroke-width="1" fill="none"/>')
+    # Ground, then the stones.
+    body.append(f'<rect y="{FLOOR - 2}" width="{W}" height="{H - FLOOR + 2}" fill="#101a14"/>')
+    stone, edge = "#3a3d44", "#55596a"
+    for x, kind in ((210, "round"), (290, "cross"), (368, "round"), (412, "obelisk"), (470, "slab"), (540, "cross"), (600, "round")):
+        lean = rng.uniform(-7, 7)
+        g = f'<g transform="rotate({lean:.1f} {x} {FLOOR})">'
+        if kind == "round":
+            h = rng.randint(14, 19)
+            g += f'<path d="M{x - 7} {FLOOR} V{FLOOR - h + 7} a7 7 0 0 1 14 0 V{FLOOR}z" fill="{stone}" stroke="{edge}" stroke-width="0.8"/>'
+            g += f'<path d="M{x - 3} {FLOOR - h + 8} h6 M{x - 3} {FLOOR - h + 11} h6 M{x - 2} {FLOOR - h + 14} h4" stroke="#24262c" stroke-width="0.8"/>'
+        elif kind == "cross":
+            g += f'<path d="M{x - 2} {FLOOR} V{FLOOR - 13} h-5 v-4 h5 v-5 h4 v5 h5 v4 h-5 V{FLOOR}z" fill="{stone}" stroke="{edge}" stroke-width="0.8"/>'
+        elif kind == "obelisk":
+            g += f'<path d="M{x - 5} {FLOOR} l1.5 -22 3.5 -4 3.5 4 1.5 22z" fill="{stone}" stroke="{edge}" stroke-width="0.8"/>'
+        else:
+            g += f'<path d="M{x - 9} {FLOOR} V{FLOOR - 11} q9 -4 18 0 V{FLOOR}z" fill="{stone}" stroke="{edge}" stroke-width="0.8"/>'
+            g += f'<path d="M{x - 6} {FLOOR - 9} q6 -2 12 0" stroke="#5a7a4a" stroke-width="1.2" fill="none" opacity="0.6"/>'
+        body.append(g + "</g>")
+    # Grass tufts and dirt mounds in front of the stones.
+    for x in (190, 282, 360, 462, 532, 592):
+        body.append(f'<ellipse cx="{x + 18}" cy="{FLOOR + 1}" rx="12" ry="2" fill="#1a1510"/>')
+    for _ in range(60):
+        x = rng.randint(0, W)
+        y = rng.randint(FLOOR, H)
+        body.append(f'<path d="M{x} {y} l-1 -3 M{x} {y} l0 -3.5 M{x} {y} l1.2 -3" stroke="#1e3022" stroke-width="0.7"/>')
+    # Fog drifting low, in front of everything.
+    for _ in range(9):
+        x = rng.randint(120, W)
+        body.append(f'<ellipse cx="{x}" cy="{FLOOR - rng.randint(0, 6)}" rx="{rng.randint(50, 90)}" ry="{rng.randint(6, 10)}" fill="url(#fog)"/>')
+    body.append(f'<rect y="{FLOOR - 6}" width="{W}" height="{H - FLOOR + 6}" fill="#b8c0d0" opacity="0.05"/>')
+    svg("graveyard", defs, "".join(body))
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for i, draw in enumerate([library, attic, cellar, ballroom, kitchen, crypt, conservatory, study]):
+    # New rooms go on the end, so the others keep their seeds (and their art).
+    for i, draw in enumerate([library, attic, cellar, ballroom, kitchen, crypt, conservatory, study, laboratory, graveyard]):
         draw(random.Random(1000 + i))
     print(f"Wrote {len(list(OUT.glob(f'*-{VERSION}.svg')))} backdrops to {OUT}")
 

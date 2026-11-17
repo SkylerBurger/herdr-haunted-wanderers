@@ -17,7 +17,7 @@ The folders mirror Herdr's home (`~/.config/herdr-app/`), so each file goes back
 | `mods/haunted-ghosts/` | "Ghosts & Ghouls": agents as creatures (cloned from `agents`). Click a creature to name it and choose its kind |
 | `art/haunted/` | The default backgrounds: `manor.svg` (main panel) and `wood.svg` (side panel). `hallway.svg` is the old hallway strip, kept as the Ballroom backdrop's model |
 
-Room and creature picks and names aren't stored here. Herdr keeps them in its own `shared.json` (`haunted.rooms`, `haunted.creatures`).
+Room and creature picks and names aren't stored here. Herdr keeps them in its own `shared.json` (`haunted.rooms`, `haunted.creatures`), along with the rooms the house gave out (`haunted.rooms.given`). A new space goes to a room nobody is in yet, at random; rooms only double up once every room is taken.
 
 ## Your own backgrounds
 

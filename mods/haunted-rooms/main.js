@@ -59,7 +59,10 @@ const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b
 const ROOMS = [
   ["library", "The Library"], ["attic", "The Attic"], ["cellar", "The Cellar"], ["ballroom", "The Ballroom"],
   ["kitchen", "The Kitchen"], ["crypt", "The Crypt"], ["conservatory", "The Conservatory"], ["study", "The Study"],
+  ["laboratory", "The Laboratory"], ["graveyard", "The Graveyard"],
 ];
+// The rooms there were when a space's room came from hashing its id: spaces from then keep that room.
+const FIRST_ROOMS = 8;
 
 // The same kinds, picks and hash as haunted-ghosts (mods can't
 // import each other): change them everywhere, in the same order.
@@ -90,11 +93,45 @@ const between = ([lo, hi], f) => lo + (hi - lo) * f;
 const PICKS = "haunted.rooms";
 const roomIcon = (key) => `mods/haunted-rooms/rooms/${key}.svg`;
 
-// A hand-picked room wins; otherwise the space id is hashed (not its name, so renaming keeps its room).
+// Rooms the house gave out, shared: { [spaceId]: roomKey }. Kept by space id (not its name, so
+// renaming keeps its room), and kept after a hand pick so "Let the house decide" goes back to it.
+const GIVEN = "haunted.rooms.given";
+const roomNamed = (key) => ROOMS.find(([k]) => k === key);
+
+// A hand-picked room wins, then the one the house gave it. A space the house hasn't got to yet
+// (it does within a moment, in assignRooms) borrows its hashed room until then.
 export function roomOf(id) {
-  const picked = ROOMS.find(([key]) => key === shared(PICKS)?.[id]);
-  const [key, label] = picked ?? ROOMS[hash(id) % ROOMS.length];
+  const picked = roomNamed(shared(PICKS)?.[id]);
+  const [key, label] = picked ?? roomNamed(shared(GIVEN)?.[id]) ?? ROOMS[hash(id) % FIRST_ROOMS];
   return { key, icon: roomIcon(key), label, picked: Boolean(picked) };
+}
+
+// Gives each space without a room one of the rooms fewest spaces are in now, at random: no room
+// doubles up until every room is taken. The first time it runs, the spaces already there keep the
+// rooms their ids hashed to, so nobody moves house.
+function assignRooms(sp) {
+  const before = shared(GIVEN);
+  const given = { ...(before ?? {}) };
+  const homeless = sp.filter((s) => !roomNamed(given[s.id]));
+  if (before && !homeless.length) return;
+  if (!before) {
+    for (const s of homeless) given[s.id] = ROOMS[hash(s.id) % FIRST_ROOMS][0];
+  } else {
+    const picks = shared(PICKS) ?? {};
+    const count = Object.fromEntries(ROOMS.map(([key]) => [key, 0]));
+    for (const s of sp) {
+      const key = roomNamed(picks[s.id])?.[0] ?? roomNamed(given[s.id])?.[0];
+      if (key) count[key]++;
+    }
+    for (const s of homeless) {
+      const fewest = Math.min(...Object.values(count));
+      const open = ROOMS.map(([key]) => key).filter((key) => count[key] === fewest);
+      const key = open[Math.floor(Math.random() * open.length)];
+      given[s.id] = key;
+      if (!roomNamed(picks[s.id])) count[key]++;
+    }
+  }
+  setShared(GIVEN, given);
 }
 
 function pickRoom(id, key) {
@@ -242,6 +279,7 @@ export default class Spaces extends View {
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
+    assignRooms(sp);
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes());
     if (due.size) this.refreshGit(due, cx);
