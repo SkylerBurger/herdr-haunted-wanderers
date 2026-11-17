@@ -55,7 +55,7 @@ const kidStatus = (k, listed) => {
 };
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
-  { id: "grouped", label: "Grouped by space", icon: "layers" },
+  { id: "grouped", label: "Grouped by room", icon: "layers" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 const SECTION = { 4: "Boo! Needs you", 3: "Laid to rest", 2: "Haunting", 1: "Slumbering" };
