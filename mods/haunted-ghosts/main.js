@@ -92,7 +92,7 @@ function savePick(address, kind, name) {
 
 const titleOf = (address) => (nameOf(address) ? `${nameOf(address)} the ${CREATURES[creatureOf(address)]}` : CREATURES[creatureOf(address)]);
 
-// Working creatures float, blocked ones rattle, done ones flicker like a lantern, idle ones fade.
+// Working creatures float, blocked ones rattle, done ones flicker like a lantern, idle ones rest.
 function creature(t, address, status, size, program) {
   const key = creatureOf(address);
   const sway = size / 10;
@@ -104,7 +104,6 @@ function creature(t, address, status, size, program) {
     .when(status === "working", (el) => el.loop("top", { from: sway, to: -sway, period: 1800 }))
     .when(status === "blocked", (el) => el.loop("left", { from: -sway / 2, to: sway / 2, period: 220 }))
     .when(status === "done", (el) => el.loop("opacity", { from: 0.65, to: 1, period: 2400 }))
-    .when(status !== "working" && status !== "blocked" && status !== "done", (el) => el.opacity(0.55))
     .child(svg(`mods/haunted-ghosts/creatures/${key}.svg`).size(size).text_color(t[status] ?? t.dim));
 }
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };

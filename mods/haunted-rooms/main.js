@@ -31,6 +31,9 @@ const RAIL_ICON = 22;
 // the space's agents walking on the floor. The backdrops are drawn by
 // tools/room_backdrops.py at this size, floor starting at FLOOR.
 const ROOM_HEIGHT = 108;
+// The active room's outline: the theme's ansi5 purple (themes/haunted.json), the color the
+// statusline shows the model in. A hex here so the glow rings can add alpha to it.
+const HIGHLIGHT = "#a66cc9";
 const FLOOR = 87;
 const BACKDROP_WIDTH = 960;
 // Herdr caches images by path: bump this with VERSION in tools/room_backdrops.py.
@@ -655,11 +658,10 @@ export default class Spaces extends View {
     }
 
     // A room: its backdrop, the room's name and the space's details top left, its agents on the floor.
-    return dropLine(frame
-      .mb(6)
+    const box = dropLine(frame
       .overflow_hidden()
       .border_1()
-      .border_color(on ? t.accent : t.border)
+      .border_color(on ? HIGHLIGHT : t.border)
       .when(!on, (el) => el.hover((s) => s.border_color(t.muted)))
       .on_size_change((size, cx) => {
         if (Math.abs(size.width - this.roomWidth) > 0.5) {
@@ -667,7 +669,7 @@ export default class Spaces extends View {
           cx.notify();
         }
       })
-      .child(image(backdrop(room.key)).absolute().left(0).top(0).w(BACKDROP_WIDTH).h(ROOM_HEIGHT).opacity(on ? 1 : 0.7))
+      .child(image(backdrop(room.key)).absolute().left(0).top(0).w(BACKDROP_WIDTH).h(ROOM_HEIGHT))
       .child(h_flex().relative().px(9).pt(7).gap(8).items_start()
         .child(h_flex().id(`room-${w.id}`).size(ROOM_ICON + 4).flex_none().items_center().justify_center().rounded(5)
           .cursor_pointer().hover(s => s.bg(t.hover)).tooltip(`${room.label} · click to move rooms`)
@@ -684,6 +686,11 @@ export default class Spaces extends View {
             .child(div().flex_shrink(0).max_w(130).truncate().child(w.name))
             .when(Boolean(g), el => el.child(this.gitTail(g, tree, w.name, t, true))))))
       .children(guests.map((a, n) => this.guest(t, a, n, guests.length))));
+    // gpui has no colored box shadow, so the active room gets a solid purple ring (a 2px outline
+    // with the room's own border) and two fading rings outside it for the glow.
+    // Every room keeps them (transparent when off) so selecting one doesn't shift the list.
+    const ring = (radius, color, child) => div().flex_none().rounded(radius).border_1().border_color(on ? color : "#00000000").child(child);
+    return ring(11, `${HIGHLIGHT}33`, ring(10, `${HIGHLIGHT}80`, ring(9, HIGHLIGHT, box)));
   }
 
   // One agent as its creature, walking its room's floor. Each owns a lane so resting
@@ -731,7 +738,6 @@ export default class Spaces extends View {
       .when(roams, (el) => el.loop("left", { from, to, period }))
       .when(a.status === "blocked", (el) => el.loop("opacity", { from: 0.35, to: 1, period: 700 }))
       .when(a.status === "done", (el) => el.loop("opacity", { from: 0.65, to: 1, period: 2400 }))
-      .when(a.status === "idle", (el) => el.opacity(0.55))
       .child(body);
   }
 
