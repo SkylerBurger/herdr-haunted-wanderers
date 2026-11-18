@@ -87,10 +87,10 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "tabs"
+            "mod": "haunted-tabs"
           },
           "size": {
-            "px": 42
+            "px": 48
           },
           "window_drag": true,
           "background": "#0b0810d9"

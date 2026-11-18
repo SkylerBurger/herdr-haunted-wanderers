@@ -15,6 +15,7 @@ The folders mirror Herdr's home (`~/.config/herdr-app/`), so each file goes back
 | `tools/room_backdrops.py` | Draws the room backdrops into `mods/haunted-rooms/backdrops/`. Not copied into Herdr |
 | `tools/layout_preview.py` | Draws `layouts/haunted.png` from the default backgrounds with headless Chrome. Not copied into Herdr |
 | `mods/haunted-ghosts/` | "Ghosts & Ghouls": agents as creatures (cloned from `agents`). Click a creature to name it and choose its kind |
+| `mods/haunted-tabs/` | "Haunted Tabs": the tab bar, with each agent tab showing its agent's creature (the same pick or hashed kind as Ghosts & Ghouls) in place of the program icon. Tabs without an agent keep their program's icon (cloned from `tabs`) |
 | `art/haunted/` | The default backgrounds: `manor.svg` (main panel) and `wood.svg` (side panel). `hallway.svg` is the old hallway strip, kept as the Ballroom backdrop's model |
 
 Room and creature picks and names aren't stored here. Herdr keeps them in its own `shared.json` (`haunted.rooms`, `haunted.creatures`), along with the rooms the house gave out (`haunted.rooms.given`). A new space goes to a room nobody is in yet, at random; rooms only double up once every room is taken.
