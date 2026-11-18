@@ -37,7 +37,7 @@ const HIGHLIGHT = "#a66cc9";
 const FLOOR = 87;
 const BACKDROP_WIDTH = 960;
 // Herdr caches images by path: bump this with VERSION in tools/room_backdrops.py.
-const BACKDROP_VERSION = 2;
+const BACKDROP_VERSION = 3;
 const backdrop = (key) => `mods/haunted-rooms/backdrops/${key}-${BACKDROP_VERSION}.svg`;
 const GUEST = 30; // a creature's size in its room
 const GUEST_MARGIN = 8;

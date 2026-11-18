@@ -12,7 +12,7 @@ import math
 import random
 from pathlib import Path
 
-VERSION = 2
+VERSION = 3
 # Each scene is drawn on a 640x72 wall (floor from y 58), then scaled up by SCALE:
 # the files are 960x108, floor from y 87. main.js's ROOM_HEIGHT, FLOOR and
 # BACKDROP_WIDTH are these scaled sizes.
@@ -348,20 +348,18 @@ def laboratory(rng):
     body.append(f'<rect x="362" y="{FLOOR - 12}" width="3" height="12" fill="#2a2e34"/><rect x="411" y="{FLOOR - 12}" width="3" height="12" fill="#2a2e34"/>')
     body.append(f'<path d="M360 {FLOOR - 15} q2 -7 10 -7 q4 -3 8 0 q14 -1 22 2 q8 0 14 2 l2 3z" fill="#c8c0b0" opacity="0.9"/>')
     body.append(f'<path d="M413 {FLOOR - 15} q2 -3 4 -4 M413 {FLOOR - 13} l4 -2" stroke="#4a6a4a" stroke-width="1.2" fill="none"/>')
-    # The bench: flasks, a test-tube rack, coiled tubing.
-    body.append('<circle cx="470" cy="38" r="26" fill="url(#brew)"/>')
-    body.append('<circle cx="508" cy="38" r="20" fill="url(#potion)"/>')
+    # The bench: two small flasks and a test-tube rack.
+    body.append('<circle cx="470" cy="39" r="18" fill="url(#brew)"/>')
+    body.append('<circle cx="506" cy="40" r="14" fill="url(#potion)"/>')
     body.append(f'<rect x="440" y="{FLOOR - 14}" width="96" height="3" fill="#3a2414"/>')
     body.append(f'<rect x="444" y="{FLOOR - 11}" width="3" height="11" fill="#2a1a10"/><rect x="529" y="{FLOOR - 11}" width="3" height="11" fill="#2a1a10"/>')
     bench = FLOOR - 14
-    body.append(f'<path d="M466 {bench - 18} h6 v6 a8 8 0 1 1 -6 0z" fill="#3fbf4a" fill-opacity="0.55" stroke="#9ad8a0" stroke-width="0.8"/>')
-    body.append(f'<path d="M503 {bench - 16} h5 v5 l6 11 h-17 l6 -11z" fill="#9a4fd0" fill-opacity="0.55" stroke="#c8a8e0" stroke-width="0.8"/>')
+    # Each flask's bottom rests on the bench top.
+    body.append(f'<path d="M468 {bench - 13.6} h4 v4 a5 5 0 1 1 -4 0z" fill="#3fbf4a" fill-opacity="0.55" stroke="#9ad8a0" stroke-width="0.8"/>')
+    body.append(f'<path d="M504 {bench - 11.2} h3.5 v3.5 l4.25 7.7 h-12 l4.25 -7.7z" fill="#9a4fd0" fill-opacity="0.55" stroke="#c8a8e0" stroke-width="0.8"/>')
     body.append(f'<rect x="520" y="{bench - 6}" width="12" height="6" fill="#2a1a10"/>')
     for i, c in enumerate(("#d8463a", "#3fbf4a", "#e8c04a")):
         body.append(f'<rect x="{521.5 + i * 3.6}" y="{bench - 11}" width="2" height="9" rx="1" fill="{c}" opacity="0.7"/>')
-    for _ in range(6):
-        body.append(f'<circle cx="{469 + rng.uniform(-3, 3):.1f}" cy="{bench - 20 - rng.uniform(0, 12):.1f}" r="{rng.choice([0.6, 0.9, 1.1])}" fill="#9ad8a0" opacity="0.6"/>')
-    body.append(f'<path d="M472 {bench - 18} q8 -14 16 -6 q6 6 14 -2 q4 -4 8 0" stroke="#9aa0aa" stroke-width="0.8" fill="none" opacity="0.7"/>')
     body.append(f'<path d="M452 {bench} v-8 h6 v8" fill="#2a2e34"/><path d="M455 {bench - 8} v-4" stroke="#9aa0aa" stroke-width="0.8"/>')
     body.append(f'<path d="M455 {bench - 13} q-2 2 0 3 q2 -1 0 -3z" fill="#4aa8ff" opacity="0.8"/>')
     # Flagstones.
