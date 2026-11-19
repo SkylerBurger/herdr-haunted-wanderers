@@ -8,6 +8,7 @@ HAUNTED_PATHS=(
   mods/haunted-rooms
   mods/haunted-ghosts
   mods/haunted-tabs
+  mods/todo
 )
 
 # The house and wood backgrounds. The repo's layout always ships the SVG defaults;
