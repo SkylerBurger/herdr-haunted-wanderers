@@ -148,6 +148,13 @@
                       "content": {
                         "mod": "changes"
                       }
+                    },
+                    {
+                      "id": "today",
+                      "type": "block",
+                      "content": {
+                        "mod": "todo"
+                      }
                     }
                   ],
                   "active": "files"
