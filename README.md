@@ -1,6 +1,6 @@
 # Herdr Haunted Wanderers
 
-A haunted-house reskin for the [Herdr](https://herdr.dev) desktop app. Spaces become rooms in the house, agents become named ghosts and monsters, and they wander their space's room while they work.
+A haunted-house reskin for the [Herdr](https://herdr.dev) desktop app. Spaces become rooms in the house, agents become named ghosts and monsters, and they wander their space's room while they work. The Laboratory, a mad scientist's bench, shows your `/todo` plan for the day.
 
 The folders mirror Herdr's home (`~/.config/herdr-app/`), so each file goes back to the same path there.
 
@@ -15,10 +15,59 @@ The folders mirror Herdr's home (`~/.config/herdr-app/`), so each file goes back
 | `tools/room_backdrops.py` | Draws the room backdrops into `mods/haunted-rooms/backdrops/`. Not copied into Herdr |
 | `tools/layout_preview.py` | Draws `layouts/haunted.png` from the default backgrounds with headless Chrome. Not copied into Herdr |
 | `mods/haunted-ghosts/` | "Ghosts & Ghouls": agents as creatures (cloned from `agents`). Click a creature to name it and choose its kind |
-| `mods/haunted-tabs/` | "Haunted Tabs": the tab bar, with each agent tab showing its agent's creature (the same pick or hashed kind as Ghosts & Ghouls) in place of the program icon. Tabs without an agent keep their program's icon (cloned from `tabs`) |
+| `mods/haunted-tabs/` | "Haunted Tabs": the tab bar, with each agent tab showing its agent's creature (the same pick or hashed kind as Ghosts & Ghouls) in place of the program icon. Tabs without an agent keep their program's icon. A **Today** button beside Files and Changes opens the Laboratory board in the right-side panel (the layout's `today` block in `panel-body`), remembered per space like the others (cloned from `tabs`) |
+| `mods/todo/` | "The Laboratory": a board for the `/todo` skill's day plan, with done/skip buttons, timestamped notes and a background refresh. See [The Laboratory](#the-laboratory-your-todo-board) below |
 | `art/haunted/` | The default backgrounds: `manor.svg` (main panel) and `wood.svg` (side panel). `hallway.svg` is the old hallway strip, kept as the Ballroom backdrop's model |
 
 Room and creature picks and names aren't stored here. Herdr keeps them in its own `shared.json` (`haunted.rooms`, `haunted.creatures`), along with the rooms the house gave out (`haunted.rooms.given`). A new space goes to a room nobody is in yet, at random; rooms only double up once every room is taken.
+
+## The Laboratory: your `/todo` board
+
+`mods/todo/` draws the day plan that the `/todo` skill (the `todo` plugin from the folioguard-plugins marketplace) writes to `~/.local/share/todo-planner/today.json` (or `$TODO_HOME`), and redraws whenever that folder changes. The folder has to be called `todo`: that's the mod the skill opens.
+
+### Opening it
+
+- **The Today panel:** the **Today** button in the tab bar, beside Files and Changes, opens the board in the right-side panel. It's the layout's `today` block in `panel-body`, and each space remembers whether it was open, like the other panels.
+- **A Today space:** a space with one tab named "Today" running the board. Make the space, add the tab, then close the shell tab it started with (adding the board first, so the space never runs out of tabs):
+
+  ```zsh
+  herdr-app do space.new --name Today
+  herdr-app do tab.new --name Today --space <space-id> --mod todo
+  herdr-app do tab.close --id <first-tab-id> --confirmed true
+  ```
+
+  Then click its room icon in The House and pick The Laboratory.
+- **From the skill:** when `/todo` finds Herdr and no tab named "Today", it opens one with `herdr-app do tab.new --name Today --mod todo`.
+
+At 820px and up the board has two columns: the items, and a side bench. Narrower (the panel is 368px), everything stacks in one column and the buttons sit under each item's text.
+
+### What it shows
+
+- **Banner:** the date, the plan's headline and when it was made, over the Laboratory's backdrop.
+- **Racks:** Must (Volatile Compounds), Should (Simmering Experiments) and Could (Specimens on Ice). Each item is a flask with its `why`, estimate, source, goal, competency, carried count and link. Open musts bubble. Done items are struck through and skipped ones become a skull.
+- **Side bench:** coil charge (focus hours against the estimates still open; red when you've planned more than you have), progress, meetings with the next one pulsing, the coaching tip, the skill's question, things to stop doing, PRs and the skill's notes.
+- **Links:** an item's link opens in your browser only when it's an `https://` URL on GitHub, `appfolio.atlassian.net`, Google Docs, Slack or Zoom. Anything else shows as plain text, because plan items summarize text other people wrote. Change the list in `HOSTS` in `main.js`.
+
+### What you can do
+
+- **Done**, **Skip** (asks for an optional reason) and **Undo** set `done`/`doneAt` or `skipped`/`skippedAt`/`skipReason` on the item in both `today.json` and `days/<date>.json`, the fields the skill reads back the next morning. Setting one clears the other.
+- **Note** adds a note with the time it was written. The two newest show on the item, with older ones folded away, and **×** deletes one. Notes go in the board's own `dashboard-notes.json` beside the plan, not on the item: the skill rewrites `today.json` on every run and rebuilds carried items each morning, so a field on the item wouldn't last. A note is matched to its item by link (so it follows a PR or ticket from day to day), else by title. The skill doesn't read notes, so they don't change how it ranks anything.
+- **Re-brew in background** refreshes the plan without opening anything (below).
+- **Brew in a tab**, **Add a task or idea**, **Log a triumph**, **Weekly review**, **Goals** and **Self-eval** open Claude in a new tab running `/todo`, `/todo idea <text>`, `/todo log <text>`, `/todo review`, `/todo goals` or `/todo selfeval`. Idea and log ask for the text first.
+
+### Re-brew in background
+
+The button runs this in a hidden `hc` terminal named `todo-refresh`. It has no Herdr labels, so it never shows in the window:
+
+```zsh
+zsh -lic "claude -p --permission-mode dontAsk --settings ~/.config/todo/unattended-strict-settings.json '/todo'"
+```
+
+- **`zsh -lic`:** an interactive login shell, so the run gets the PATH and `GH_TOKEN` your shell sets up. Without it, `gh` can't sign in.
+- **The strict settings:** nobody watches this run, and `/todo` reads text other people wrote in Slack, PRs and Jira. The skill says never to run it unattended without its default-deny `unattended-strict-settings.json`. That file allows only the plan's reads and writes to its own data files, and refuses everything else without asking. Copy it, unchanged, to `~/.config/todo/`. It isn't in this repo or `HAUNTED_PATHS`, because the skill says to keep it outside both its data folder and the plugin folder. Re-read it whenever you take a new skill version, since a settings file can also carry hooks.
+- **While it runs:** a bar shows how long it's been going, with **Stop** (`hc kill`). Every copy of the board sees the same run (Herdr shared state `todo.refresh`), so a second one can't start. When it ends you get a notification. A failure leaves a bar with the exit code and the run's last lines until you dismiss it.
+- **Your marks are kept:** when the skill re-runs the same day it rebuilds the day, and it only carries done/skip marks over from earlier days. So the board saves today's marks before the run and puts them back on the same items (by link, else title) when it succeeds. An item the new plan dropped stays dropped.
+- **What a strict run skips:** anything that asks you a question, Cupola impact numbers, and any source whose tools aren't on the allow list. With this profile that's likely Jira (a hook routes Jira reads through another skill) and the competency matrix (Google Drive's `read_file_content`). Look in the plan's Lab notebook after a run for anything that was refused, and add read tools to your copy only if you mean to.
 
 ## Your own backgrounds
 
@@ -63,6 +112,7 @@ After installing, run `herdr-app check` on each mod and `herdr-app do layout.swi
 ## Watch out
 
 - The cloned mods don't get Herdr's updates to the shipped `spaces` and `agents` mods. If a release improves those, re-clone them and re-apply the haunted edits.
+- The Laboratory's banner uses The House's `laboratory` backdrop by its versioned path. Bump `BANNER` in `mods/todo/main.js` along with `BACKDROP_VERSION`.
 - The creature list (and its hash) is copied into both `haunted-ghosts` and `haunted-rooms`, because mods can't import each other. Change it in both, in the same order.
 - Herdr caches images by path. If you delete an image in Decorate and later add a different picture with the same name, the old one may show until Herdr restarts.
 - Earlier commits contain raster backgrounds from outside sources (`haunted_house.png`, `wood.jpg` and its darkened copies). They're deleted now but still in the git history. Before making this repo public, rewrite the history (`git filter-repo`) or start a fresh repo from a clean commit.
