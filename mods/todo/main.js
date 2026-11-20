@@ -5,7 +5,7 @@
 // The same copy draws its own text dialogs (skip reason, log, idea) when props().ask is set.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, h_resizable, resizable_panel, InputState, Input } from "gpui-base";
 import { run, theme, props, exec, home, checking, readTextFile, writeTextFile, watchFolder, openOverlay, closeOverlay, notify, shared, setShared } from "herdr";
 
 // The Laboratory's room backdrop from The House (960×108, its floor at 87). Bump with
@@ -14,7 +14,11 @@ const BANNER = "mods/haunted-rooms/backdrops/laboratory-3.svg";
 const BANNER_HEIGHT = 108;
 const BANNER_WIDTH = 960;
 const WIDE = 820; // below this many px, the side bench stacks under the items
-const SIDE = 300;
+const SIDE = 300; // the side bench's width until you drag the divider
+const SIDE_MIN = 240;
+const BENCH_MIN = 360;
+// The dragged width, kept across launches (the split itself keeps it while the window is open).
+const SIDE_WIDTH = "todo.sideWidth";
 const icon = (name) => `mods/todo/${name}.svg`;
 const chrome = (name) => `mods/workspace-chrome/${name}.svg`;
 
@@ -124,20 +128,29 @@ const markOpen = (item) => {
 
 // Your own notes on items, kept beside the plan in a file of the board's own: the skill rewrites
 // today.json on every run and rebuilds carried items each morning, so a field on an item wouldn't
-// last. { version, items: { [key]: [{ at, text }] } }, oldest note first. An item's key is its link
-// (a PR or ticket stays the same when it's carried), else its title.
+// last. { version, items: { [key]: [{ at, text }] }, added: { [key]: at }, addedPlan }, oldest
+// note first. An item's key is its link (a PR or ticket stays the same when it's carried), else its title.
 const NOTES = "dashboard-notes.json";
 const noteKey = (it) => (it.link ? `link:${it.link}` : `title:${String(it.title ?? "").trim().toLowerCase()}`);
 
 async function patchNotes(dir, key, change) {
+  await patchStore(dir, (store) => {
+    const list = change([...(store.items[key] ?? [])]);
+    if (list.length) store.items[key] = list;
+    else delete store.items[key];
+    return true;
+  });
+}
+
+// Reads the board's file, lets change() edit it (returning false when it changed nothing), and
+// writes it back, trying again once if something else wrote it in between.
+async function patchStore(dir, change) {
   const path = `${dir}/${NOTES}`;
   for (let attempt = 0; ; attempt++) {
     const text = await readTextFile(path);
     const store = text ? JSON.parse(text) : { version: 1, items: {} };
     store.items ??= {};
-    const list = change([...(store.items[key] ?? [])]);
-    if (list.length) store.items[key] = list;
-    else delete store.items[key];
+    if (!change(store)) return;
     try {
       await writeTextFile(path, JSON.stringify(store, null, 2) + "\n", text);
       return;
@@ -145,6 +158,39 @@ async function patchNotes(dir, key, change) {
       if (attempt >= 1) throw e;
     }
   }
+}
+
+// When each item first landed on the plan, kept in the board's file since the skill's items carry
+// no time of their own. An item the board hasn't seen gets the plan's brew time when the plan is a
+// brew the board hasn't seen yet (the board may have been closed while it ran), else the time the
+// board noticed it (a task added mid-day). The first time this runs, every item gets the time now.
+// Items off the plan for ADDED_KEEP days are forgotten, so the file doesn't grow forever.
+const ADDED_KEEP = 60 * 24 * 60 * 60 * 1000;
+async function stampAdded(dir, plan) {
+  const items = plan?.items ?? [];
+  if (!items.length) return;
+  await patchStore(dir, (store) => {
+    const first = !store.added;
+    store.added ??= {};
+    const now = new Date();
+    const brew = plan.generatedAt;
+    const at = !first && brew && brew !== store.addedPlan ? brew : stamp(now);
+    const keys = new Set(items.map(noteKey));
+    let changed = false;
+    for (const key of keys) if (!store.added[key]) { store.added[key] = at; changed = true; }
+    for (const [key, when] of Object.entries(store.added)) {
+      if (!keys.has(key) && now - new Date(when) > ADDED_KEEP) { delete store.added[key]; changed = true; }
+    }
+    if (brew && store.addedPlan !== brew) { store.addedPlan = brew; changed = true; }
+    return changed;
+  });
+}
+
+// "Nov 20, 2:40pm": when an item was added, always with its date.
+function dated(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}, ${twelve(`${d.getHours()}:${pad(d.getMinutes())}`)}`;
 }
 
 // The skill rebuilds the whole day when it runs again, and keeps done/skip marks only from
@@ -237,7 +283,9 @@ export default class Laboratory extends View {
     this.missing = false;
     this.broken = null;
     this.notes = {};
+    this.added = {};
     this.busy = new Set();
+    this.opened = new Set(); // done or skipped items you've opened back up (this window only)
     this.size = null;
     // The clock moves the next meeting and notices a new day.
     cx.timer.every(60000, (cx) => { this.now = new Date(); cx.notify(); });
@@ -262,12 +310,6 @@ export default class Laboratory extends View {
 
   async load() {
     try {
-      const notes = await readTextFile(`${this.dir}/${NOTES}`);
-      this.notes = notes ? JSON.parse(notes).items ?? {} : {};
-    } catch {
-      // a half-written or hand-broken file: keep the notes already shown
-    }
-    try {
       const text = await readTextFile(`${this.dir}/today.json`);
       this.missing = text == null;
       this.plan = text == null ? null : JSON.parse(text);
@@ -275,12 +317,23 @@ export default class Laboratory extends View {
     } catch (e) {
       this.broken = String(e?.message ?? e); // keep the last good plan on screen
     }
+    // Before the notes are read, so a new item's added time shows on this load.
+    if (!checking() && this.plan && !this.broken) await stampAdded(this.dir, this.plan).catch(() => null);
+    try {
+      const notes = await readTextFile(`${this.dir}/${NOTES}`);
+      const store = notes ? JSON.parse(notes) : {};
+      this.notes = store.items ?? {};
+      this.added = store.added ?? {};
+    } catch {
+      // a half-written or hand-broken file: keep the notes already shown
+    }
   }
 
   // Writes a change to an item, then reloads (the watcher would too, a moment later).
   mark(id, change, cx) {
     if (!this.plan || this.busy.has(id)) return;
     this.busy.add(id);
+    this.opened.delete(id); // a newly done or skipped item folds away
     cx.notify();
     cx.spawn(async (cx) => {
       try {
@@ -400,14 +453,26 @@ export default class Laboratory extends View {
       .when(Boolean(this.broken), (el) => el.child(this.warning(t, "skull", `today.json didn't parse (${this.broken}). Showing the last good plan.`)))
       .child(
         wide
-          ? h_flex().flex_1().min_h(0).items_start()
-              .child(v_flex().id("bench").flex_1().min_w(0).h_full().overflow_y_scrollbar().px(20).py(16).child(bench))
-              .when(Boolean(side), (el) => el.child(v_flex().id("side").w(SIDE).flex_none().h_full().overflow_y_scrollbar().border_l(1).border_color(t.border).bg(t.surface).px(16).py(16).child(side)))
+          ? (side ? this.split(t, bench, side) : v_flex().id("bench").flex_1().min_h(0).overflow_y_scrollbar().px(20).py(16).child(bench))
           : v_flex().id("bench").flex_1().min_h(0).overflow_y_scrollbar().px(16).py(14).gap(18)
               .when(Boolean(side), (el) => el.child(this.gauges(t, plan, items)))
               .child(bench)
               .when(Boolean(side), (el) => el.child(this.side(t, plan, items, false))),
       );
+  }
+
+  // The items and the side bench, with a divider you can drag to give either one more room.
+  split(t, bench, side) {
+    const saved = Number(shared(SIDE_WIDTH));
+    const width = Number.isFinite(saved) && saved >= SIDE_MIN ? saved : SIDE;
+    return div().flex_1().min_h(0).w_full().child(
+      h_resizable("todo-split").size_full()
+        .on_resize((sizes) => { if (sizes[1] > 0) setShared(SIDE_WIDTH, Math.round(sizes[1])); })
+        .child(resizable_panel().size_range(BENCH_MIN)
+          .child(v_flex().id("bench").size_full().overflow_y_scrollbar().px(20).py(16).child(bench)))
+        .child(resizable_panel().size(width).size_range(SIDE_MIN)
+          .child(v_flex().id("side").size_full().overflow_y_scrollbar().bg(t.surface).px(16).py(16).child(side))),
+    );
   }
 
   // The lab's backdrop strip, with the day and the headline over it. It grows when the headline
@@ -497,10 +562,42 @@ export default class Laboratory extends View {
       .when(bubbling, (el) => el.child(bubble(16, 3, 3, 1300)).child(bubble(12, 0, 2, 1900)).child(bubble(19, -2, 2, 2500)));
   }
 
+  // A done or skipped item folded to one line; the row (or its chevron) opens the full card.
+  folded(t, tier, it) {
+    const color = it.skipped ? t.dim : tier.color(t);
+    const status = it.done ? `Stabilized${it.doneAt ? ` at ${clock(it.doneAt)}` : ""}` : "Discarded";
+    const toggle = (_e, cx) => { cx.stop_propagation(); this.opened.add(it.id); cx.notify(); };
+    return h_flex()
+      .id(`item-${it.id}`)
+      .gap(8)
+      .items_center()
+      .px(10)
+      .py(5)
+      .rounded(8)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.surface)
+      .opacity(0.62)
+      .cursor_pointer()
+      .hover((s) => s.opacity(0.85))
+      .on_click(toggle)
+      .child(svg(icon(it.skipped ? "skull" : "flask")).size(14).flex_none().text_color(color))
+      .child(div().flex_none().text_size(11).font_semibold().text_color(tier.color(t)).child(it.id))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).when(Boolean(it.done), (el) => el.line_through()).child(it.title ?? ""))
+      .child(div().flex_none().text_size(11).text_color(it.done ? t.accent : t.dim).child(status))
+      .child(div().id(`open-${it.id}`).flex_none().p(2).rounded(5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Show the whole experiment")
+        .on_click(toggle)
+        .child(svg(chrome("chevron-right")).size(12)));
+  }
+
   item(t, tier, it) {
+    if (settled(it) && !this.opened.has(it.id)) return this.folded(t, tier, it);
     const busy = this.busy.has(it.id);
     const chip = (text, color = t.muted) => div().px(7).h(20).flex().items_center().rounded(10).bg(t.raised).border_1().border_color(t.border).text_size(11).text_color(color).child(text);
+    const added = this.added[noteKey(it)];
     const meta = [
+      added ? chip(`added ${dated(added)}`, t.dim) : null,
       it.est ? chip(`⏱ ${it.est}`) : null,
       it.source ? chip(it.source) : null,
       it.goal ? chip(it.goal, t.accent) : null,
@@ -553,7 +650,12 @@ export default class Laboratory extends View {
       .child(v_flex().flex_1().min_w(0).gap(4)
         .child(h_flex().gap(8).items_center()
           .child(div().text_size(11).font_semibold().text_color(tier.color(t)).child(it.id))
-          .child(div().flex_1().min_w(0).text_size(14).font_semibold().when(Boolean(it.done), (el) => el.line_through()).child(it.title ?? "")))
+          .child(div().flex_1().min_w(0).text_size(14).font_semibold().when(Boolean(it.done), (el) => el.line_through()).child(it.title ?? ""))
+          .when(settled(it), (el) => el.child(div().id(`fold-${it.id}`).flex_none().p(2).rounded(5).text_color(t.dim).cursor_pointer()
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .tooltip("Fold it back up")
+            .on_click((_e, cx) => { cx.stop_propagation(); this.opened.delete(it.id); cx.notify(); })
+            .child(svg(chrome("chevron-down")).size(12)))))
         .when(Boolean(it.why), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.muted).child(it.why)))
         .when(meta.length > 0, (el) => el.child(h_flex().pt(4).gap(6).flex_wrap().children(meta)))
         .when(Boolean(notesBox), (el) => el.child(notesBox))

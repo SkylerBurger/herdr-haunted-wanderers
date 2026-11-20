@@ -39,12 +39,13 @@ Room and creature picks and names aren't stored here. Herdr keeps them in its ow
   Then click its room icon in The House and pick The Laboratory.
 - **From the skill:** when `/todo` finds Herdr and no tab named "Today", it opens one with `herdr-app do tab.new --name Today --mod todo`.
 
-At 820px and up the board has two columns: the items, and a side bench. Narrower (the panel is 368px), everything stacks in one column and the buttons sit under each item's text.
+At 820px and up the board has two columns: the items, and a side bench. Drag the divider between them to widen either side (the bench keeps at least 240px and the items 360px); the bench's width is remembered across launches in the shared `todo.sideWidth`. Narrower (the panel is 368px), everything stacks in one column and the buttons sit under each item's text.
 
 ### What it shows
 
 - **Banner:** the date, the plan's headline and when it was made, over the Laboratory's backdrop.
-- **Racks:** Must (Volatile Compounds), Should (Simmering Experiments) and Could (Specimens on Ice). Each item is a flask with its `why`, estimate, source, goal, competency, carried count and link. Open musts bubble. Done items are struck through and skipped ones become a skull.
+- **Racks:** Must (Volatile Compounds), Should (Simmering Experiments) and Could (Specimens on Ice). Each item is a flask with when it was added, its `why`, estimate, source, goal, competency, carried count and link. Open musts bubble. Done items are struck through and skipped ones become a skull, and both fold to a single line; click the row (or its chevron) to open the full card, and the card's down chevron folds it again. Opened cards are remembered only while the window is open.
+- **Added:** the skill's items carry no time, so the board stamps each one the first time it sees it, in `added` in `dashboard-notes.json` (matched by link, else title, like notes). A new item gets the plan's brew time when the plan is a brew the board hasn't seen yet, else the time the board noticed it (a task added mid-day). A carried item keeps its first time. Items off the plan for 60 days are forgotten.
 - **Side bench:** coil charge (focus hours against the estimates still open; red when you've planned more than you have), progress, meetings with the next one pulsing, the coaching tip, the skill's question, things to stop doing, PRs and the skill's notes.
 - **Links:** an item's link opens in your browser only when it's an `https://` URL on GitHub, `appfolio.atlassian.net`, Google Docs, Slack or Zoom. Anything else shows as plain text, because plan items summarize text other people wrote. Change the list in `HOSTS` in `main.js`.
 
