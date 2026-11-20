@@ -4,7 +4,7 @@
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, appHome, readTextFile, writeTextFile } from "herdr";
 
 function find(node, id) {
@@ -31,9 +31,6 @@ const RAIL_ICON = 22;
 // the space's agents walking on the floor. The backdrops are drawn by
 // tools/room_backdrops.py at this size, floor starting at FLOOR.
 const ROOM_HEIGHT = 108;
-// The active room's outline: the theme's ansi5 purple (themes/haunted.json), the color the
-// statusline shows the model in. A hex here so the glow rings can add alpha to it.
-const HIGHLIGHT = "#a66cc9";
 const FLOOR = 87;
 const BACKDROP_WIDTH = 960;
 // Herdr caches images by path: bump this with VERSION in tools/room_backdrops.py.
@@ -71,6 +68,23 @@ const FALLBACK = 60000;
 // What a stored color name looks like on an avatar (the same in every mod
 // that draws space avatars): one strong color per hue, light and dark alike.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+
+// Room colors you can pick in the room editor, stored in `space.colors` as #rrggbb (a space
+// without a pick gets one of MARK's names, as before). One color tints the room's icon, the active
+// room's glow, the active tab's border (haunted-tabs) and its panes' headers (haunted-pane).
+const PALETTE = [
+  ["#a66cc9", "Spectral purple"], ["#8fe388", "Ghost green"], ["#ffb347", "Candle amber"], ["#ff5470", "Blood red"],
+  ["#93b5ff", "Moonlight blue"], ["#5fc4b4", "Crypt teal"], ["#e3814f", "Pumpkin"], ["#d9649a", "Rose"],
+  ["#e8dcc0", "Bone"], ["#a6f08f", "Slime"],
+];
+// A space's color as a hex (the glow rings add alpha to it).
+function roomColor(id, t) {
+  const c = (shared("space.colors") ?? {})[id] ?? "ansi6";
+  return c.startsWith("#") ? c : (MARK[c] ?? t[c] ?? "#a66cc9");
+}
+
+// Room names given by hand, shared: { [spaceId]: name }. Without one, a room goes by its kind's name.
+const NAMES = "haunted.rooms.names";
 
 const ROOMS = [
   ["library", "The Library"], ["attic", "The Attic"], ["cellar", "The Cellar"], ["ballroom", "The Ballroom"],
@@ -118,8 +132,9 @@ const roomNamed = (key) => ROOMS.find(([k]) => k === key);
 // (it does within a moment, in assignRooms) borrows its hashed room until then.
 export function roomOf(id) {
   const picked = roomNamed(shared(PICKS)?.[id]);
-  const [key, label] = picked ?? roomNamed(shared(GIVEN)?.[id]) ?? ROOMS[hash(id) % FIRST_ROOMS];
-  return { key, icon: roomIcon(key), label, picked: Boolean(picked) };
+  const [key, kind] = picked ?? roomNamed(shared(GIVEN)?.[id]) ?? ROOMS[hash(id) % FIRST_ROOMS];
+  const named = shared(NAMES)?.[id] || null;
+  return { key, icon: roomIcon(key), label: named ?? kind, kind, named, picked: Boolean(picked) };
 }
 
 // Gives each space without a room one of the rooms fewest spaces are in now, at random: no room
@@ -150,11 +165,21 @@ function assignRooms(sp) {
   setShared(GIVEN, given);
 }
 
-function pickRoom(id, key) {
-  const picks = { ...(shared(PICKS) ?? {}) };
-  if (key) picks[id] = key;
-  else delete picks[id];
-  setShared(PICKS, picks);
+// Sets an entry of a shared { [spaceId]: value } map, or removes it for a falsy value.
+function setFor(name, id, value) {
+  const map = { ...(shared(name) ?? {}) };
+  if (value) map[id] = value;
+  else delete map[id];
+  if (JSON.stringify(map) !== JSON.stringify(shared(name) ?? {})) setShared(name, map);
+}
+
+// Saves the room editor: its kind (null lets the house decide), name (blank: the kind's name) and
+// color (null: Auto, the color the house gives it).
+function saveRoom(id, { key, name, color }) {
+  setFor(PICKS, id, key);
+  setFor(NAMES, id, name);
+  // Auto drops the pick; the list gives the space one of MARK's colors again on its next draw.
+  setFor("space.colors", id, color);
 }
 
 // The main and side panel backgrounds, picked like wallpaper in Decorate. The layout ships SVG
@@ -256,7 +281,7 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    if (props()?.roomPicker) return;
+    if (props()?.roomEditor) return this.initEditor(cx);
     if (props()?.decorate) {
       this.decorating = null; // the background being changed now
       this.copies = { main: [], side: [] }; // key -> the images in its folder (imagesOf)
@@ -617,9 +642,7 @@ export default class Spaces extends View {
   row({ w, i, g, tree, guests }, t) {
     const on = w.active;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+    const fill = roomColor(w.id, t);
     const room = roomOf(w.id);
     const frame = v_flex()
       .relative()
@@ -675,7 +698,7 @@ export default class Spaces extends View {
     const box = dropLine(frame
       .overflow_hidden()
       .border_1()
-      .border_color(on ? HIGHLIGHT : t.border)
+      .border_color(on ? fill : t.border)
       .when(!on, (el) => el.hover((s) => s.border_color(t.muted)))
       .on_size_change((size, cx) => {
         if (Math.abs(size.width - this.roomWidth) > 0.5) {
@@ -686,12 +709,12 @@ export default class Spaces extends View {
       .child(image(backdrop(room.key)).absolute().left(0).top(0).w(BACKDROP_WIDTH).h(ROOM_HEIGHT))
       .child(h_flex().relative().px(9).pt(7).gap(8).items_start()
         .child(h_flex().id(`room-${w.id}`).size(ROOM_ICON + 4).flex_none().items_center().justify_center().rounded(5)
-          .cursor_pointer().hover(s => s.bg(t.hover)).tooltip(`${room.label} · click to move rooms`)
+          .cursor_pointer().hover(s => s.bg(t.hover)).tooltip(`${room.label} · click to change the room`)
           // Stops the row's own press, so picking a room doesn't also start a drag or switch spaces.
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => {
             cx.stop_propagation();
-            openOverlay({ mod: "haunted-rooms", kind: "popup", width: 230, height: 360, props: { roomPicker: true, space: w.id } });
+            openOverlay({ mod: "haunted-rooms", kind: "dialog", width: 400, height: 520, props: { roomEditor: true, space: w.id, where: [w.name, g?.branch].filter(Boolean).join(" · ") } });
           })
           .child(svg(room.icon).size(ROOM_ICON).text_color(fill)))
         .child(v_flex().flex_1().min_w(0)
@@ -700,11 +723,11 @@ export default class Spaces extends View {
             .child(div().flex_shrink(0).max_w(130).truncate().child(w.name))
             .when(Boolean(g), el => el.child(this.gitTail(g, tree, w.name, t, true))))))
       .children(guests.map((a, n) => this.guest(t, a, n, guests.length))));
-    // gpui has no colored box shadow, so the active room gets a solid purple ring (a 2px outline
+    // gpui has no colored box shadow, so the active room gets a solid ring in its color (a 2px outline
     // with the room's own border) and two fading rings outside it for the glow.
     // Every room keeps them (transparent when off) so selecting one doesn't shift the list.
     const ring = (radius, color, child) => div().flex_none().rounded(radius).border_1().border_color(on ? color : "#00000000").child(child);
-    return ring(11, `${HIGHLIGHT}33`, ring(10, `${HIGHLIGHT}80`, ring(9, HIGHLIGHT, box)));
+    return ring(11, `${fill}33`, ring(10, `${fill}80`, ring(9, fill, box)));
   }
 
   // One agent as its creature, walking its room's floor. Each owns a lane so resting
@@ -772,34 +795,88 @@ export default class Spaces extends View {
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
-  roomPicker(t) {
-    const { space, overlay } = props();
-    const current = roomOf(space);
-    const item = (id, icon, label, on, key) => h_flex()
-      .id(id)
-      .h(31)
-      .px(8)
-      .gap(9)
-      .rounded(7)
-      .items_center()
-      .text_color(t.foreground)
-      .hover((el) => el.bg(t.hover))
-      .on_click(() => {
-        pickRoom(space, key);
-        closeOverlay(overlay);
-      })
-      .child(icon ? svg(icon).size(16).flex_none().text_color(t.muted) : div().size(16).flex_none())
-      .child(div().flex_1().child(label))
-      .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)));
+  // The room editor dialog: the room's kind, its name and its color. Enter saves, Esc cancels.
+  initEditor(cx) {
+    const { space } = props();
+    const room = roomOf(space);
+    const c = (shared("space.colors") ?? {})[space];
+    this.kind = room.picked ? room.key : null;
+    this.color = c?.startsWith("#") ? c : null;
+    this.input = InputState.new({ value: room.named ?? "", placeholder: room.kind });
+    this.input.on("submit", () => this.saveEditor());
+    this.inputFocused = true;
+    this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
+    this.input.focus();
+    cx.timer.after(600, () => this.input.focus());
+    this.handle = cx.focus_handle();
+  }
+
+  saveEditor() {
+    const p = props();
+    saveRoom(p.space, { key: this.kind, name: this.input.value().trim().replace(/\s+/g, " ").slice(0, 40), color: this.color });
+    closeOverlay(p.overlay);
+  }
+
+  editor(t) {
+    const p = props();
+    const room = roomOf(p.space);
+    // What it will look like: the kind and color picked here, else what the house gives it.
+    const given = roomNamed(shared(GIVEN)?.[p.space]) ?? ROOMS[hash(p.space) % FIRST_ROOMS];
+    const shownKey = this.kind ?? given[0];
+    const auto = (() => { const c = (shared("space.colors") ?? {})[p.space]; return c && !c.startsWith("#") ? MARK[c] ?? t[c] : null; })();
+    const shownColor = this.color ?? auto ?? t.accent;
+    const label = (text) => div().pt(14).pb(7).text_size(11.5).text_color(t.dim).child(text);
+    const tile = (id, key, text, on, icon) => v_flex()
+      .id(id).w(66).h(58).gap(4).items_center().justify_center().rounded(8)
+      .border_1().border_color(on ? shownColor : t.border).bg(on ? t.selected : t.raised)
+      .cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { this.kind = key; cx.notify(); })
+      .child(icon ? svg(icon).size(22).text_color(on ? shownColor : t.muted) : div().text_size(16).text_color(on ? shownColor : t.muted).child("?"))
+      .child(div().max_w(60).text_size(10).text_color(on ? t.foreground : t.muted).truncate().child(text));
+    const swatch = (id, hex, text, on) => div()
+      .id(id).size(30).flex_none().flex().items_center().justify_center().rounded(15)
+      .border(2).border_color(on ? t.foreground : "#00000000")
+      .cursor_pointer().tooltip(text)
+      .on_click((_e, cx) => { this.color = hex; cx.notify(); })
+      .child(hex
+        ? div().size(22).rounded(11).bg(hex)
+        : div().size(22).rounded(11).border_1().border_color(t.input).bg(auto ?? t.raised).flex().items_center().justify_center()
+            .text_size(9).font_bold().text_color(t.background).child("A"));
+    const button = (id, text, primary, action) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
+      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().cursor_pointer()
+      .hover((s) => s.opacity(0.88)).on_click(action).child(text);
     return v_flex()
+      .id("room-editor")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(p.overlay); cx.stop_propagation(); } })
       .w_full()
-      .p(5)
+      .min_h(0)
+      .p(18)
       .bg(t.popover)
-      .text_size(12.8)
-      .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("Move this space to…"))
-      .children(ROOMS.map(([key, label]) => item(`pick-${key}`, roomIcon(key), label, current.picked && current.key === key, key)))
-      .child(div().h(1).mt(4).mb(4).bg(t.border))
-      .child(item("pick-auto", null, "Let the house decide", !current.picked, null));
+      .text_color(t.foreground)
+      .child(h_flex().items_center()
+        .child(svg(roomIcon(shownKey)).size(22).mr(8).text_color(shownColor))
+        .child(div().flex_1().text_size(15).font_semibold().child("Furnish the room"))
+        .child(div().id("re-esc").px(4).rounded(4).text_size(11).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close without saving")
+          .on_click(() => closeOverlay(p.overlay)).child("Esc")))
+      .child(div().pt(4).text_size(11.5).text_color(t.dim).truncate().child(p.where || room.label))
+      .child(label("Name (blank: the room's own name)"))
+      .child(Input.new(this.input).h(36).px(10).rounded(9).border_1().border_color(this.inputFocused ? shownColor : t.input).bg(t.background).text_size(12.8).text_color(t.foreground))
+      .child(label("Room"))
+      .child(h_flex().flex_wrap().gap(6)
+        .children(ROOMS.map(([key, text]) => tile(`kind-${key}`, key, text.replace(/^The /, ""), this.kind === key, roomIcon(key))))
+        .child(tile("kind-auto", null, "House decides", this.kind === null, null)))
+      .child(label("Color"))
+      .child(h_flex().flex_wrap().gap(3)
+        .child(swatch("color-auto", null, "Auto: the color the house gives it", this.color === null))
+        .children(PALETTE.map(([hex, text]) => swatch(`color-${hex.slice(1)}`, hex, text, this.color === hex))))
+      .child(h_flex().pt(18).gap(8).items_center()
+        .child(div().flex_1())
+        .child(button("re-cancel", "Cancel", false, () => closeOverlay(p.overlay)))
+        .child(button("re-save", "Save", true, () => this.saveEditor())));
   }
 
   loadCopies(cx) {
@@ -943,7 +1020,7 @@ export default class Spaces extends View {
 
   render() {
     const t = theme();
-    if (props()?.roomPicker) return this.roomPicker(t);
+    if (props()?.roomEditor) return this.editor(t);
     if (props()?.decorate) return this.decorate(t);
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];

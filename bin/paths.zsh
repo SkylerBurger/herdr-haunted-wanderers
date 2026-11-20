@@ -8,6 +8,7 @@ HAUNTED_PATHS=(
   mods/haunted-rooms
   mods/haunted-ghosts
   mods/haunted-tabs
+  mods/haunted-pane
   mods/todo
 )
 

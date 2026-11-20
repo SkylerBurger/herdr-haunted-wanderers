@@ -38,6 +38,15 @@ function label(tab, lead) {
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }
 
+// The active space's room color (The House's pick, `space.colors`): the same names and values as
+// mods/haunted-rooms. It outlines the active tab.
+const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+function roomColor(spaceId, t) {
+  const c = (shared("space.colors") ?? {})[spaceId];
+  if (!c) return null;
+  return c.startsWith("#") ? c : (MARK[c] ?? t[c] ?? null);
+}
+
 // The Laboratory's Now item (mods/todo writes it): { key, title, est (min), today (ms banked
 // today), total, startedAt (null while paused), pauses: [[from, to]] (meetings), agent }.
 // The timing is the board's: keep it in step with running() and banked() in mods/todo/main.js.
@@ -126,6 +135,7 @@ export default class Tabs extends View {
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
+    const roomTint = (space && roomColor(space.id, t)) ?? t.border;
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
@@ -137,7 +147,7 @@ export default class Tabs extends View {
       return h_flex().id(`tab-${c.id}`).h(36).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
-        .border(1).border_color(c.active ? t.border : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
+        .border(1).border_color(c.active ? roomTint : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {

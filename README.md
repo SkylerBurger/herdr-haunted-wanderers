@@ -11,7 +11,8 @@ The folders mirror Herdr's home (`~/.config/herdr-app/`), so each file goes back
 | `themes/haunted.json` | Theme: near-black purple, ghost-green accent, candle-amber cursor |
 | `layouts/haunted.json` | The layout (cloned from Herdr's `main`): SVG manor and wood backgrounds by default, see-through terminals, gilded pane frames |
 | `layouts/haunted.png` | Preview shown in Settings → Look, drawn by `tools/layout_preview.py` (`haunted.svg` is the old, unused one) |
-| `mods/haunted-rooms/` | "The House": each space is a room with its own backdrop, and its agents (its worktrees' too) walk the floor as their creatures. Click a room icon to move the space to another room, a creature to go to its pane. The picture button in its header opens Decorate (see below). It also shares each space's branch (`haunted.branches`), which the Laboratory uses to match agents to plan items (cloned from `spaces`) |
+| `mods/haunted-rooms/` | "The House": each space is a room with its own backdrop, and its agents (its worktrees' too) walk the floor as their creatures. Click a room icon to open the room editor (see [Rooms and their colors](#rooms-and-their-colors)), a creature to go to its pane. The picture button in its header opens Decorate (see below). It also shares each space's branch (`haunted.branches`), which the Laboratory uses to match agents to plan items (cloned from `spaces`) |
+| `mods/haunted-pane/` | "Pane header": each pane's header, underlined in its room's color, with the focused pane tinted and its name in that color (cloned from `pane`) |
 | `tools/room_backdrops.py` | Draws the room backdrops into `mods/haunted-rooms/backdrops/`. Not copied into Herdr |
 | `tools/layout_preview.py` | Draws `layouts/haunted.png` from the default backgrounds with headless Chrome. Not copied into Herdr |
 | `mods/haunted-ghosts/` | "Ghosts & Ghouls": agents as creatures (cloned from `agents`). Click a creature to name it and choose its kind |
@@ -93,6 +94,18 @@ zsh -lic "claude -p --permission-mode dontAsk --settings ~/.config/todo/unattend
 - **Your marks are kept:** when the skill re-runs the same day it rebuilds the day, and it only carries done/skip marks over from earlier days. So the board saves today's marks before the run and puts them back on the same items (by link, else title) when it succeeds. An item the new plan dropped stays dropped.
 - **What a strict run skips:** anything that asks you a question, Cupola impact numbers, and any source whose tools aren't on the allow list. With this profile that's likely Jira (a hook routes Jira reads through another skill) and the competency matrix (Google Drive's `read_file_content`). Look in the plan's Lab notebook after a run for anything that was refused, and add read tools to your copy only if you mean to.
 
+## Rooms and their colors
+
+Click a room's icon in The House to open its editor:
+
+- **Name:** what the room is called on its row (blank goes back to its kind's name, like The Library). The space keeps its own name, on the line under it; rename that from Herdr's right-click menu. Names are kept in `haunted.rooms.names`, by space id.
+- **Room:** which room the space is in, or **House decides** (the room the house gave it).
+- **Color:** one of ten (Spectral purple, Ghost green, Candle amber, Blood red, Moonlight blue, Crypt teal, Pumpkin, Rose, Bone, Slime), or **Auto**, the color the house gives it. Picks are kept in `space.colors` as `#rrggbb`; Auto drops the pick, and the space gets one of the house's colors again.
+
+The room's color tints its icon, the active room's glow ring, the active tab's outline (Haunted Tabs) and the headers of its panes (Pane header). Rooms that aren't active show their color on the icon only, so they don't pull focus.
+
+Pane borders stay the layout's gold, with the theme's accent on the focused pane: Herdr gives every pane the same border look, so a per-room border would mean rewriting the layout on each space switch.
+
 ## Your own backgrounds
 
 The layout ships with the SVG defaults. To use your own images, click the picture button in The House header to open **Decorate**. It has a gallery for each panel:
@@ -135,8 +148,9 @@ After installing, run `herdr-app check` on each mod and `herdr-app do layout.swi
 
 ## Watch out
 
-- The cloned mods don't get Herdr's updates to the shipped `spaces` and `agents` mods. If a release improves those, re-clone them and re-apply the haunted edits.
+- The cloned mods don't get Herdr's updates to the shipped `spaces`, `agents`, `tabs` and `pane` mods. If a release improves those, re-clone them and re-apply the haunted edits.
 - The Laboratory's banner uses The House's `laboratory` backdrop by its versioned path. Bump `BANNER` in `mods/todo/main.js` along with `BACKDROP_VERSION`.
+- The space color names (`MARK`) are copied into `haunted-rooms`, `haunted-tabs` and `haunted-pane`, and the room palette (`PALETTE`) lives in `haunted-rooms`. Change `MARK` in all three.
 - The creature list (and its hash) is copied into `haunted-ghosts`, `haunted-rooms`, `haunted-tabs` and `todo`, because mods can't import each other. Change it in all four, in the same order. The Now timer's math (`running()`) is copied into `todo` and `haunted-tabs` the same way.
 - Herdr caches images by path. If you delete an image in Decorate and later add a different picture with the same name, the old one may show until Herdr restarts.
 - Earlier commits contain raster backgrounds from outside sources (`haunted_house.png`, `wood.jpg` and its darkened copies). They're deleted now but still in the git history. Before making this repo public, rewrite the history (`git filter-repo`) or start a fresh repo from a clean commit.
