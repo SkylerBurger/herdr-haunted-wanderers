@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, agents, run, openOverlay, theme, window, shared, setShared, layout, settings } from "herdr";
 
 // The same kinds, picks and hash as haunted-ghosts (mods can't
 // import each other): change them everywhere, in the same order.
@@ -38,8 +38,25 @@ function label(tab, lead) {
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }
 
+// The Laboratory's Now item (mods/todo writes it): { key, title, est (min), today (ms banked
+// today), total, startedAt (null while paused), pauses: [[from, to]] (meetings), agent }.
+// The timing is the board's: keep it in step with running() and banked() in mods/todo/main.js.
+const NOW = "todo.now";
+function running(now, at = Date.now()) {
+  if (!now?.startedAt) return 0;
+  let ms = Math.max(0, at - now.startedAt);
+  for (const [from, to] of now.pauses ?? []) ms -= Math.max(0, Math.min(to, at) - Math.max(from, now.startedAt));
+  return Math.max(0, ms);
+}
+const span = (ms) => {
+  const min = Math.floor(ms / 60000);
+  return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}m`;
+};
+
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
+    // Moves the Now chip's clock.
+    cx.timer.every(30000, (cx) => { if (shared(NOW)?.startedAt) cx.notify(); });
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
@@ -156,6 +173,43 @@ export default class Tabs extends View {
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
         }).child(svg(icon).size(14)).child(label);
     };
+    const openToday = () => { run("layout.select", { stack: "panel-body", child: "today" }); run("layout.show", { id: "panel" }); };
+    // The item you're on in the Laboratory: its agent's creature (or a flask), title and time
+    // against the estimate. Click goes to the agent's pane (else the Today panel); the glyph pauses.
+    const nowChip = () => {
+      const now = shared(NOW);
+      if (!now) return null;
+      const agent = now.agent ? agents().find((a) => a.address === now.agent && a.pane) : null;
+      const today = (now.today ?? 0) + running(now);
+      const est = (now.est ?? 0) * 60000;
+      const color = est && today > est ? t.blocked : est && today >= est * 0.8 ? t.done : now.startedAt ? t.accent : t.dim;
+      const at = Date.now();
+      const meeting = Boolean(now.startedAt) && (now.pauses ?? []).some(([from, to]) => at >= from && at < to);
+      const pause = () => {
+        const cur = shared(NOW);
+        if (!cur) return;
+        if (cur.startedAt) {
+          const ms = running(cur);
+          setShared(NOW, { ...cur, today: (cur.today ?? 0) + ms, total: (cur.total ?? 0) + ms, startedAt: null });
+        } else setShared(NOW, { ...cur, startedAt: Date.now() });
+      };
+      return h_flex().id("now-chip").h(26).pl(6).pr(4).gap(6).flex_none().items_center().rounded(6)
+        .border(1).border_color(now.startedAt ? `${t.accent}66` : t.border).bg(t.raised).text_size(12)
+        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+        .tooltip(`Now: ${now.title}${meeting ? " (paused for a meeting)" : ""}. ${agent ? "Click to go to its agent's pane." : "Click to open the Today board."}`)
+        .on_click(() => (agent ? run("pane.focus", { pane: agent.pane }) : openToday()))
+        .child(agent
+          ? svg(`mods/haunted-ghosts/creatures/${creatureOf(agent.address)}.svg`).size(18).flex_none().text_color(t[agent.status] ?? t.muted)
+          : svg("mods/todo/flask.svg").size(14).flex_none().text_color(color))
+        .child(div().max_w(180).truncate().text_color(t.foreground).child(now.title))
+        .child(div().flex_none().text_color(color).child(est ? `${span(today)} / ${span(est)}` : span(today)))
+        .child(div().id("now-pause").size(20).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+          .hover(s => s.bg(t.selected).text_color(t.foreground))
+          .tooltip(now.startedAt ? "Pause" : "Resume")
+          .on_mouse_down("left", stop)
+          .on_click((_e, cx) => { cx.stop_propagation(); pause(); })
+          .child(now.startedAt ? div().text_size(10).font_bold().child("❚❚") : svg("mods/todo/bolt.svg").size(12)));
+    };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e))
@@ -163,6 +217,7 @@ export default class Tabs extends View {
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
+      .when(Boolean(shared(NOW)), el => el.child(nowChip()))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .child(panelButton("today", "Today", "mods/todo/flask.svg"))

@@ -51,6 +51,19 @@ const RAIL_CELL = RAIL_ICON + 14;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
+
+// Each space's branch, shared so the Laboratory (mods/todo) can match agents to plan items by
+// the Jira key a branch starts with: { [spaceId]: branch }. Written only when it changes.
+const BRANCHES = "haunted.branches";
+function publishBranches(git) {
+  const ps = panes();
+  const next = {};
+  for (const s of spaces()) {
+    const branch = git[where(s, ps)]?.branch;
+    if (branch && branch !== "(detached)") next[s.id] = branch;
+  }
+  if (JSON.stringify(next) !== JSON.stringify(shared(BRANCHES) ?? {})) setShared(BRANCHES, next);
+}
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
@@ -396,6 +409,7 @@ export default class Spaces extends View {
       }
       const used = new Set(Object.values(this.git).filter(Boolean).map((g) => JSON.parse(g.repo)).filter(([on]) => !on).map(([, repo]) => repo));
       for (const repo of this.watching) if (!used.has(repo)) this.watching.delete(repo);
+      publishBranches(this.git);
       this.refreshing = false;
       cx.notify();
     });

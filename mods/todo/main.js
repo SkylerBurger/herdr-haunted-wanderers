@@ -6,7 +6,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, h_resizable, resizable_panel, InputState, Input } from "gpui-base";
-import { run, theme, props, exec, home, checking, readTextFile, writeTextFile, watchFolder, openOverlay, closeOverlay, notify, shared, setShared } from "herdr";
+import { run, theme, props, exec, home, checking, readTextFile, writeTextFile, watchFolder, openOverlay, closeOverlay, notify, shared, setShared, agents } from "herdr";
 
 // The Laboratory's room backdrop from The House (960×108, its floor at 87). Bump with
 // BACKDROP_VERSION in mods/haunted-rooms/main.js.
@@ -182,8 +182,107 @@ async function stampAdded(dir, plan) {
       if (!keys.has(key) && now - new Date(when) > ADDED_KEEP) { delete store.added[key]; changed = true; }
     }
     if (brew && store.addedPlan !== brew) { store.addedPlan = brew; changed = true; }
+    if (pruneSpent(store, keys, now)) changed = true;
     return changed;
   });
+}
+
+// Time spent on each item, across days, kept in the board's file: { [key]: { total, days: { [date]: ms } } }.
+// Forgotten once an item has been off the plan and untouched for the same 60 days as added times.
+function pruneSpent(store, keys, now) {
+  let changed = false;
+  for (const [key, s] of Object.entries(store.spent ?? {})) {
+    const last = Object.keys(s.days ?? {}).sort().pop();
+    if (!keys.has(key) && (!last || now - new Date(`${last}T23:59:59`) > ADDED_KEEP)) { delete store.spent[key]; changed = true; }
+  }
+  return changed;
+}
+
+// Creatures: the same kinds, picks and hash as haunted-ghosts and haunted-tabs (mods can't
+// import each other): change them everywhere, in the same order.
+const KINDS = { ghost: "Ghost", vampire: "Vampire", mummy: "Mummy", werewolf: "Werewolf", skeleton: "Skeleton", witch: "Witch", monster: "Monster", pumpkin: "Jack-o'-lantern" };
+const KEYS = Object.keys(KINDS);
+function creatureOf(address) {
+  const kind = shared("haunted.creatures")?.[address]?.kind;
+  if (KEYS.includes(kind)) return kind;
+  let h = 0;
+  for (const ch of String(address)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return KEYS[h % KEYS.length];
+}
+const creatureTitle = (address) => {
+  const name = shared("haunted.creatures")?.[address]?.name;
+  return name ? `${name} the ${KINDS[creatureOf(address)]}` : KINDS[creatureOf(address)];
+};
+const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+const MOODS = { working: "working", blocked: "needs you", done: "finished", idle: "resting" };
+
+// Which agents work on an item: ones you summoned by hand, plus any whose space's branch (or the
+// space's name) starts with a Jira key from the item's title, link or the PRs pointing at it.
+// Branches come from The House (haunted-rooms publishes them). Links you set by hand are kept in
+// the board's file: { agents: { [key]: { add: [address], drop: [address] } } }, so a link lasts
+// through a re-brew and a carried day; `drop` hides an agent the keys matched.
+const BRANCHES = "haunted.branches";
+const JIRA = /\b[A-Z][A-Z0-9]+-\d+\b/g;
+function jiraKeys(it, plan) {
+  const prs = (plan?.prs ?? []).filter((p) => p.item === it.id || (it.link && p.link === it.link));
+  const text = [it.title, it.link, ...prs.map((p) => p.title)].filter(Boolean).join(" ");
+  return [...new Set(text.match(JIRA) ?? [])];
+}
+// HEX-17 doesn't match a HEX-1780 branch.
+const startsWithKey = (name, key) => {
+  const s = String(name ?? "").toUpperCase();
+  return s.startsWith(key) && !/[0-9]/.test(s[key.length] ?? "");
+};
+function keyMatch(a, keys) {
+  const branch = (shared(BRANCHES) ?? {})[a.space];
+  return keys.some((k) => startsWithKey(branch, k) || startsWithKey(a.space_name, k));
+}
+function crewOf(keys, hand = {}) {
+  const add = new Set(hand.add ?? []), drop = new Set(hand.drop ?? []);
+  return agents()
+    .filter((a) => a.pane && !drop.has(a.address) && (add.has(a.address) || keyMatch(a, keys)))
+    .sort((x, y) => (RANK[y.status] ?? 0) - (RANK[x.status] ?? 0) || (x.address < y.address ? -1 : 1));
+}
+// Working creatures float, blocked ones rattle, done ones flicker, idle ones rest (as in the sidebar).
+function creature(t, a, size) {
+  const sway = size / 10;
+  return div().id(`crew-${a.address}`).relative().flex_none()
+    .when(a.status === "working", (el) => el.loop("top", { from: sway, to: -sway, period: 1800 }))
+    .when(a.status === "blocked", (el) => el.loop("left", { from: -sway / 2, to: sway / 2, period: 220 }))
+    .when(a.status === "done", (el) => el.loop("opacity", { from: 0.65, to: 1, period: 2400 }))
+    .child(svg(`mods/haunted-ghosts/creatures/${creatureOf(a.address)}.svg`).size(size).text_color(t[a.status] ?? t.dim));
+}
+
+// The item you're on right now, shared so the tab bar (haunted-tabs) shows it too:
+// { key, id, title, est (min), date, today (ms banked today), total (ms banked on every day),
+//   startedAt (ms, null while paused), pauses: [[from, to]] (today's meetings), agent (address) }.
+// Time only counts while it runs; meetings on the plan pause it for MEETING minutes each (the
+// plan has start times only). The tab bar can pause it too: the board writes the banked time to
+// its file (`spent`) whenever it sees it change.
+const NOW = "todo.now";
+const MEETING = 30;
+function meetingWindows(plan) {
+  const [y, m, d] = String(plan?.date ?? "").split("-").map(Number);
+  if (!y) return [];
+  return (plan.meetings ?? []).map((mt) => minutesOf(mt.time)).filter((v) => v != null)
+    .map((min) => { const from = new Date(y, m - 1, d, 0, min).getTime(); return [from, from + MEETING * 60000]; });
+}
+// How long the running stretch has gone, less any meeting in it.
+function running(now, at = Date.now()) {
+  if (!now?.startedAt) return 0;
+  let ms = Math.max(0, at - now.startedAt);
+  for (const [from, to] of now.pauses ?? []) ms -= Math.max(0, Math.min(to, at) - Math.max(from, now.startedAt));
+  return Math.max(0, ms);
+}
+// Banks the running stretch: paused, with the time added to today's and the total.
+function banked(now, at = Date.now()) {
+  const ms = running(now, at);
+  return { ...now, today: (now.today ?? 0) + ms, total: (now.total ?? 0) + ms, startedAt: null };
+}
+// "45m", "1h05m".
+function span(ms) {
+  const min = Math.floor(ms / 60000);
+  return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h${pad(min % 60)}m`;
 }
 
 // "Nov 20, 2:40pm": when an item was added, always with its date.
@@ -277,6 +376,7 @@ const ASKS = {
 export default class Laboratory extends View {
   init(_props, cx) {
     this.now = new Date();
+    if (props()?.summon) return this.initSummon(cx);
     if (props()?.ask) return this.initAsk(cx);
     this.dir = props()?.dir ?? `${home()}/.local/share/todo-planner`;
     this.plan = null;
@@ -284,13 +384,15 @@ export default class Laboratory extends View {
     this.broken = null;
     this.notes = {};
     this.added = {};
+    this.links = {}; // agents summoned to (or sent away from) items by hand
+    this.spent = {}; // time spent on items, as saved
     this.busy = new Set();
     this.opened = new Set(); // done or skipped items you've opened back up (this window only)
     this.size = null;
-    // The clock moves the next meeting and notices a new day.
+    // The clock moves the next meeting and the Now timer, and notices a new day.
     cx.timer.every(60000, (cx) => { this.now = new Date(); cx.notify(); });
     // Any copy watches a background refresh, even one another copy (or an earlier launch) started.
-    if (!checking()) cx.timer.every(POLL, (cx) => this.pollRefresh(cx));
+    if (!checking()) cx.timer.every(POLL, (cx) => { this.pollRefresh(cx); this.syncNow(cx); });
     cx.spawn(async (cx) => {
       if (!checking() && !props()?.dir) {
         const r = await exec("printenv", ["TODO_HOME"]).catch(() => null);
@@ -324,14 +426,118 @@ export default class Laboratory extends View {
       const store = notes ? JSON.parse(notes) : {};
       this.notes = store.items ?? {};
       this.added = store.added ?? {};
+      this.links = store.agents ?? {};
+      this.spent = store.spent ?? {};
     } catch {
       // a half-written or hand-broken file: keep the notes already shown
     }
   }
 
+  // Everything about an item the Now timer and the creatures need, found by its key.
+  itemByKey(key) {
+    return (this.plan?.items ?? []).find((i) => noteKey(i) === key) ?? null;
+  }
+
+  crew(it) {
+    return crewOf(jiraKeys(it, this.plan), this.links[noteKey(it)]);
+  }
+
+  // Time on an item so far: { today, total } in ms, the running stretch included when it's Now.
+  timeOn(it) {
+    const key = noteKey(it);
+    const now = shared(NOW);
+    if (now?.key === key) {
+      const ms = running(now);
+      return { today: (now.today ?? 0) + ms, total: (now.total ?? 0) + ms, days: new Set([...Object.keys(this.spent[key]?.days ?? {}), now.date]).size };
+    }
+    const s = this.spent[key];
+    return { today: s?.days?.[dateKey(this.now)] ?? 0, total: s?.total ?? 0, days: Object.keys(s?.days ?? {}).length };
+  }
+
+  // Makes an item the one you're on (banking whatever was Now before), and starts its clock.
+  startNow(it, cx) {
+    const before = shared(NOW);
+    const key = noteKey(it);
+    if (before && before.key !== key) this.saveSpent(banked(before), cx);
+    const today = dateKey(this.now);
+    const s = this.spent[key];
+    const same = before?.key === key ? banked(before) : null;
+    setShared(NOW, {
+      key, id: it.id, title: it.title ?? "", est: estMinutes(it.est), date: today,
+      today: same?.today ?? s?.days?.[today] ?? 0, total: same?.total ?? s?.total ?? 0,
+      startedAt: Date.now(), pauses: meetingWindows(this.plan), agent: this.crew(it)[0]?.address ?? null,
+    });
+    cx.notify();
+  }
+
+  pauseNow(cx) {
+    const now = shared(NOW);
+    if (!now?.startedAt) return;
+    const next = banked(now);
+    setShared(NOW, next);
+    this.saveSpent(next, cx);
+    cx.notify();
+  }
+
+  // Not on it any more: banks its time and clears Now.
+  stopNow(cx) {
+    const now = shared(NOW);
+    if (!now) return;
+    setShared(NOW, null);
+    this.saveSpent(banked(now), cx);
+    cx.notify();
+  }
+
+  // Writes a Now's banked time to the board's file (the running stretch isn't saved until it's banked).
+  saveSpent(now, cx) {
+    if (checking() || !now?.key) return;
+    const s = this.spent[now.key];
+    if (s?.total === now.total && (s?.days?.[now.date] ?? 0) === now.today) return;
+    this.spent[now.key] = { total: now.total, days: { ...(s?.days ?? {}), [now.date]: now.today } };
+    cx.spawn(async (cx) => {
+      try {
+        await patchStore(this.dir, (store) => {
+          store.spent ??= {};
+          const old = store.spent[now.key];
+          store.spent[now.key] = { total: now.total, days: { ...(old?.days ?? {}), [now.date]: now.today } };
+          return true;
+        });
+      } catch (e) {
+        notify({ title: "The Laboratory couldn't save the time on that", body: String(e?.message ?? e), level: "error" });
+      }
+      cx.notify();
+    });
+  }
+
+  // Keeps Now in step with the plan: it ends when its item is done, skipped or gone from today's
+  // plan; a new day banks yesterday's stretch (up to midnight) and starts today paused; its title,
+  // estimate, meetings and agent follow the plan; and time the tab bar banked gets saved.
+  syncNow(cx) {
+    const now = shared(NOW);
+    if (!now || !this.plan || this.broken) return;
+    const today = dateKey(new Date());
+    if (now.date !== today) {
+      const [y, m, d] = now.date.split("-").map(Number);
+      const old = banked(now, Math.min(Date.now(), new Date(y, m - 1, d + 1).getTime()));
+      this.saveSpent(old, cx);
+      const it = this.itemByKey(now.key);
+      setShared(NOW, it && !settled(it) ? { ...old, date: today, today: 0, pauses: meetingWindows(this.plan) } : null);
+      return cx.notify();
+    }
+    if (this.plan.date !== today) return; // yesterday's plan: wait for today's before judging
+    const it = this.itemByKey(now.key);
+    if (!it || settled(it)) return this.stopNow(cx);
+    const fresh = { id: it.id, title: it.title ?? "", est: estMinutes(it.est), pauses: meetingWindows(this.plan), agent: this.crew(it)[0]?.address ?? null };
+    if (Object.entries(fresh).some(([k, v]) => JSON.stringify(now[k] ?? null) !== JSON.stringify(v))) setShared(NOW, { ...now, ...fresh });
+    if (!now.startedAt) this.saveSpent(now, cx);
+  }
+
   // Writes a change to an item, then reloads (the watcher would too, a moment later).
   mark(id, change, cx) {
     if (!this.plan || this.busy.has(id)) return;
+    // Done or skipped stops its clock now, not at the next look.
+    const it = (this.plan.items ?? []).find((i) => i.id === id);
+    if (it && change !== markOpen && shared(NOW)?.key === noteKey(it)) this.stopNow(cx);
     this.busy.add(id);
     this.opened.delete(id); // a newly done or skipped item folds away
     cx.notify();
@@ -425,6 +631,7 @@ export default class Laboratory extends View {
 
   render(cx) {
     const t = theme();
+    if (props()?.summon) return this.renderSummon(t);
     if (props()?.ask) return this.renderAsk(t);
     const wide = (this.size?.width ?? 1200) >= WIDE;
     this.wide = wide; // the tab bar's Today panel is narrow: the banner and items tighten up there
@@ -432,7 +639,9 @@ export default class Laboratory extends View {
     const items = plan?.items ?? [];
     const stale = plan && plan.date !== dateKey(this.now);
 
-    const bench = v_flex().gap(18).children(plan ? TIERS.map((tier) => this.tier(t, tier, items.filter((i) => i.tier === tier.key))) : [this.empty(t)]);
+    const racks = plan ? TIERS.map((tier) => this.tier(t, tier, items.filter((i) => i.tier === tier.key))) : [this.empty(t)];
+    const nowRack = plan ? this.nowRack(t, items) : null;
+    const bench = v_flex().gap(18).children(nowRack ? [nowRack, ...racks] : racks);
     const side = plan ? this.side(t, plan, items) : null;
 
     return v_flex()
@@ -540,6 +749,8 @@ export default class Laboratory extends View {
   tier(t, tier, list) {
     const color = tier.color(t);
     const left = list.filter((i) => !settled(i)).length;
+    const nowKey = shared(NOW)?.key;
+    const rest = list.filter((i) => noteKey(i) !== nowKey || settled(i));
     return v_flex().gap(8)
       .child(h_flex().gap(8).items_end().pb(2).border_b(1).border_color(t.border)
         .child(div().text_size(12).font_semibold().text_color(color).child(tier.name.toUpperCase()))
@@ -547,7 +758,23 @@ export default class Laboratory extends View {
         .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).truncate().child(tier.hint))
         .child(div().text_size(11.5).text_color(t.muted).child(list.length ? `${left} of ${list.length} left` : "")))
       .when(list.length === 0, (el) => el.child(div().py(4).text_size(12).text_color(t.dim).child("Nothing in this rack today.")))
-      .children(list.map((it) => this.item(t, tier, it)));
+      // The item you're on sits in its own rack at the top; it still counts in its tier's tally.
+      .when(list.length > 0 && rest.length === 0, (el) => el.child(div().py(4).text_size(12).text_color(t.dim).child("Its one experiment is on the bench above.")))
+      .children(rest.map((it) => this.item(t, tier, it)));
+  }
+
+  // The Now item's own rack, first in the items column, in its tier's color.
+  nowRack(t, items) {
+    const key = shared(NOW)?.key;
+    const it = key ? items.find((i) => noteKey(i) === key && !settled(i)) : null;
+    if (!it) return null;
+    const tier = TIERS.find((x) => x.key === it.tier) ?? TIERS[1];
+    return v_flex().gap(8)
+      .child(h_flex().gap(8).items_end().pb(2).border_b(1).border_color(t.border)
+        .child(div().text_size(12).font_semibold().text_color(t.accent).child("NOW"))
+        .child(div().text_size(14).font_semibold().child("On the Bench"))
+        .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).truncate().child(`The experiment you're running, from ${tier.lab}.`)))
+      .child(this.item(t, tier, it));
   }
 
   // A flask for each item: it bubbles while a must is open, sits still when it's dealt with.
@@ -596,9 +823,13 @@ export default class Laboratory extends View {
     const busy = this.busy.has(it.id);
     const chip = (text, color = t.muted) => div().px(7).h(20).flex().items_center().rounded(10).bg(t.raised).border_1().border_color(t.border).text_size(11).text_color(color).child(text);
     const added = this.added[noteKey(it)];
+    const now = shared(NOW);
+    const isNow = now?.key === noteKey(it);
+    const spent = this.timeOn(it);
     const meta = [
       added ? chip(`added ${dated(added)}`, t.dim) : null,
       it.est ? chip(`⏱ ${it.est}`) : null,
+      !isNow && spent.total >= 60000 ? chip(`spent ${span(spent.total)}`, t.ansi12) : null,
       it.source ? chip(it.source) : null,
       it.goal ? chip(it.goal, t.accent) : null,
       it.competency ? chip(it.competency) : null,
@@ -628,11 +859,18 @@ export default class Laboratory extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.unfolded ??= new Set(); open ? this.unfolded.delete(it.id) : this.unfolded.add(it.id); cx.notify(); })
         .child(open ? "Show fewer" : `${shown.length - 2} older note${shown.length - 2 === 1 ? "" : "s"}`)));
     const noteButton = this.button(t, `note-${it.id}`, "Note", false, () => this.askFor("note", { id: it.id, title: it.title, key: noteKey(it) }), chrome("square-pen"));
+    // Now: start it; while it's Now, pause or resume and stop.
+    const nowButtons = (el) => !isNow
+      ? el.child(this.button(t, `now-${it.id}`, "Now", false, (cx) => this.startNow(it, cx), icon("bolt")))
+      : el.child(now.startedAt
+          ? this.button(t, `pause-${it.id}`, "Pause", false, (cx) => this.pauseNow(cx), chrome("clock"))
+          : this.button(t, `resume-${it.id}`, "Resume", false, (cx) => this.startNow(it, cx), icon("bolt")))
+        .child(this.button(t, `stop-${it.id}`, "Not now", false, (cx) => this.stopNow(cx)));
     const actions = (box) => box
       .when(busy, (el) => el.child(svg(chrome("spinner")).size(14).text_color(t.working).spin(900)))
-      .when(!busy && !settled(it), (el) => el
+      .when(!busy && !settled(it), (el) => nowButtons(el
         .child(this.button(t, `done-${it.id}`, "Done", true, (cx) => this.mark(it.id, markDone, cx), chrome("check")))
-        .child(this.button(t, `skip-${it.id}`, "Skip", false, () => this.askFor("skip", { id: it.id, title: it.title }))))
+        .child(this.button(t, `skip-${it.id}`, "Skip", false, () => this.askFor("skip", { id: it.id, title: it.title })))))
       .when(!busy && settled(it), (el) => el.child(this.button(t, `undo-${it.id}`, "Undo", false, (cx) => this.mark(it.id, markOpen, cx))))
       .when(!busy, (el) => el.child(noteButton));
 
@@ -643,25 +881,67 @@ export default class Laboratory extends View {
       .p(this.wide ? 12 : 10)
       .rounded(10)
       .border_1()
-      .border_color(settled(it) ? t.border : tier.key === "must" ? `${tier.color(t)}66` : t.border)
-      .bg(settled(it) ? t.surface : t.raised)
+      .border_color(isNow ? t.accent : settled(it) ? t.border : tier.key === "must" ? `${tier.color(t)}66` : t.border)
+      .bg(settled(it) ? t.surface : isNow ? t.hover : t.raised)
       .when(settled(it), (el) => el.opacity(0.62))
       .child(this.flask(t, tier, it))
       .child(v_flex().flex_1().min_w(0).gap(4)
         .child(h_flex().gap(8).items_center()
           .child(div().text_size(11).font_semibold().text_color(tier.color(t)).child(it.id))
           .child(div().flex_1().min_w(0).text_size(14).font_semibold().when(Boolean(it.done), (el) => el.line_through()).child(it.title ?? ""))
+          .when(!settled(it), (el) => el.child(this.crewStrip(t, it)))
           .when(settled(it), (el) => el.child(div().id(`fold-${it.id}`).flex_none().p(2).rounded(5).text_color(t.dim).cursor_pointer()
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
             .tooltip("Fold it back up")
             .on_click((_e, cx) => { cx.stop_propagation(); this.opened.delete(it.id); cx.notify(); })
             .child(svg(chrome("chevron-down")).size(12)))))
+        .when(isNow, (el) => el.child(this.nowLine(t, it, spent)))
         .when(Boolean(it.why), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.muted).child(it.why)))
         .when(meta.length > 0, (el) => el.child(h_flex().pt(4).gap(6).flex_wrap().children(meta)))
         .when(Boolean(notesBox), (el) => el.child(notesBox))
         .when(Boolean(status), (el) => el.child(div().pt(2).text_size(11.5).text_color(it.done ? t.accent : t.dim).child(status)))
         .when(!this.wide, (el) => el.child(actions(h_flex().pt(6).gap(6)))))
       .when(this.wide, (el) => el.child(actions(v_flex().gap(6).flex_none().items_end())));
+  }
+
+  // The creatures on an item, up to two (click one to go to its pane), and a + to summon more.
+  crewStrip(t, it) {
+    const crew = this.crew(it);
+    return h_flex().flex_none().gap(4).items_center()
+      .children(crew.slice(0, 2).map((a) => div().id(`go-${it.id}-${a.address}`).p(1).rounded(5).cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .tooltip(`${creatureTitle(a.address)} · ${a.space_name ?? ""} · ${MOODS[a.status] ?? a.status}. Click to go to its pane.`)
+        .on_click((_e, cx) => { cx.stop_propagation(); run("pane.focus", { pane: a.pane }); })
+        .child(creature(t, a, 26))))
+      .when(crew.length > 2, (el) => el.child(div().id(`crew-more-${it.id}`).text_size(11).text_color(t.dim)
+        .tooltip(crew.slice(2).map((a) => creatureTitle(a.address)).join(", ")).child(`+${crew.length - 2}`)))
+      .child(div().id(`summon-${it.id}`).flex_none().p(3).rounded(5).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(crew.length ? "Summon or send away creatures" : "Summon a creature to this experiment")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.summon(it); })
+        .child(svg(chrome("plus")).size(12)));
+  }
+
+  summon(it) {
+    openOverlay({ mod: "todo", kind: "dialog", width: 440, height: 440, props: { summon: true, dir: this.dir, key: noteKey(it), id: it.id, title: it.title, keys: jiraKeys(it, this.plan) } });
+  }
+
+  // On the Now item: whether its clock runs, and the time against the estimate.
+  nowLine(t, it, spent) {
+    const now = shared(NOW);
+    const est = estMinutes(it.est) * 60000;
+    const over = est > 0 && spent.today > est;
+    const color = over ? t.blocked : est > 0 && spent.today >= est * 0.8 ? t.done : t.accent;
+    const at = Date.now();
+    const meeting = Boolean(now.startedAt) && (now.pauses ?? []).some(([from, to]) => at >= from && at < to);
+    const parts = [`${span(spent.today)} today${est ? ` of ${span(est)}` : ""}`];
+    if (over) parts.push(`over by ${span(spent.today - est)}`);
+    if (spent.total > spent.today) parts.push(`${span(spent.total)} over ${spent.days} days`);
+    return h_flex().gap(6).items_center().flex_wrap()
+      .child(svg(icon("bolt")).size(12).text_color(color)
+        .when(Boolean(now.startedAt) && !meeting, (el) => el.loop("opacity", { from: 0.35, to: 1, period: 1200 })))
+      .child(div().text_size(11.5).font_semibold().text_color(color).child(now.startedAt ? (meeting ? "NOW · paused for a meeting" : "NOW") : "NOW · paused"))
+      .child(div().text_size(11.5).text_color(t.muted).child(parts.join(" · ")));
   }
 
   // Trusted links open in the browser; anything else stays plain text.
@@ -689,7 +969,10 @@ export default class Laboratory extends View {
   // The power gauges: how much of the day's focus the open items need, and how many are dealt with.
   gauges(t, plan, items) {
     const focus = Math.round((Number(plan.focusHours) || 0) * 60);
-    const left = items.filter((i) => !settled(i)).reduce((sum, i) => sum + estMinutes(i.est), 0);
+    // The Now item counts only what's left of its estimate, so the charge drains while you work.
+    const nowKey = shared(NOW)?.key;
+    const need = (i) => (noteKey(i) === nowKey ? Math.max(0, Math.ceil(estMinutes(i.est) - this.timeOn(i).today / 60000)) : estMinutes(i.est));
+    const left = items.filter((i) => !settled(i)).reduce((sum, i) => sum + need(i), 0);
     const done = items.filter((i) => i.done).length;
     const skipped = items.filter((i) => i.skipped).length;
     const over = focus > 0 && left > focus;
@@ -764,6 +1047,94 @@ export default class Laboratory extends View {
         .when(Boolean(p.item), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(p.item))))
       .child(div().text_size(12).text_color(t.foreground).child(p.title ?? ""))
       .when(Boolean(p.note), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(p.note)));
+  }
+
+  // The summon dialog: every live agent, with the ones on this item checked. Click to summon one
+  // or send it away. Agents the Jira keys matched come checked; sending one away remembers that.
+  initSummon(cx) {
+    this.dir = props().dir;
+    this.links = {};
+    this.handle = cx.focus_handle();
+    cx.spawn(async (cx) => { await this.loadLinks(); cx.notify(); });
+  }
+
+  async loadLinks() {
+    try {
+      const text = await readTextFile(`${this.dir}/${NOTES}`);
+      this.links = (text ? JSON.parse(text) : {}).agents ?? {};
+    } catch {
+      // keep what's shown
+    }
+  }
+
+  toggleCrew(a, cx) {
+    const p = props();
+    const auto = keyMatch(a, p.keys ?? []);
+    cx.spawn(async (cx) => {
+      try {
+        await patchStore(this.dir, (store) => {
+          store.agents ??= {};
+          const h = store.agents[p.key] ?? {};
+          const add = new Set(h.add ?? []), drop = new Set(h.drop ?? []);
+          const on = add.has(a.address) || (auto && !drop.has(a.address));
+          if (on) { add.delete(a.address); if (auto) drop.add(a.address); }
+          else { drop.delete(a.address); if (!auto) add.add(a.address); }
+          if (add.size || drop.size) store.agents[p.key] = { add: [...add], drop: [...drop] };
+          else delete store.agents[p.key];
+          return true;
+        });
+      } catch (e) {
+        notify({ title: "The Laboratory couldn't save that", body: String(e?.message ?? e), level: "error" });
+      }
+      await this.loadLinks();
+      cx.notify();
+    });
+  }
+
+  renderSummon(t) {
+    const p = props();
+    const keys = p.keys ?? [];
+    const hand = this.links[p.key] ?? {};
+    const add = new Set(hand.add ?? []), drop = new Set(hand.drop ?? []);
+    const branches = shared(BRANCHES) ?? {};
+    const list = agents().filter((a) => a.pane)
+      .sort((x, y) => String(x.space_name ?? "").localeCompare(String(y.space_name ?? "")) || (x.address < y.address ? -1 : 1));
+    const row = (a) => {
+      const matched = keys.find((k) => keyMatch(a, [k]));
+      const on = add.has(a.address) || (Boolean(matched) && !drop.has(a.address));
+      const where = [...new Set([a.space_name, branches[a.space]].filter(Boolean))].join(" · ");
+      return h_flex().id(`pick-${a.address}`).gap(10).items_center().px(10).py(7).rounded(8).cursor_pointer()
+        .border_1().border_color(on ? t.accent : t.border).bg(on ? t.raised : t.surface)
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.toggleCrew(a, cx))
+        .child(creature(t, a, 24))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().truncate().text_size(12.8).font_semibold().child(`${creatureTitle(a.address)}${a.tab_name ? ` · ${a.tab_name}` : ""}`))
+          .child(div().truncate().text_size(11).text_color(t.dim).child(`${where || "no space"} · ${MOODS[a.status] ?? a.status}${matched ? ` · matches ${matched}` : ""}`)))
+        .child(on ? svg(chrome("check")).size(14).flex_none().text_color(t.accent) : div().size(14).flex_none());
+    };
+    return v_flex()
+      .id("summon")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(p.overlay); cx.stop_propagation(); } })
+      .size_full()
+      .min_h(0)
+      .p(18)
+      .bg(t.popover)
+      .text_color(t.foreground)
+      .child(h_flex().items_center()
+        .child(svg("mods/haunted-ghosts/creatures/ghost.svg").size(22).mr(8).text_color(t.accent))
+        .child(div().flex_1().text_size(15).font_semibold().child("Summon a creature"))
+        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+      .child(div().pt(4).text_size(12).text_color(t.muted).truncate().child(`${p.id} · ${p.title ?? ""}`))
+      .child(div().pt(10).pb(8).text_size(11.5).line_height("16px").text_color(t.dim).child(keys.length
+        ? `Creatures in a branch or space starting with ${keys.join(" or ")} come on their own. Click any creature to summon it or send it away.`
+        : "Click a creature to put it on this experiment, and again to send it away."))
+      .child(v_flex().id("summon-list").flex_1().min_h(0).gap(6).overflow_y_scrollbar()
+        .when(list.length === 0, (el) => el.child(div().py(16).text_size(12).text_color(t.dim).child("No agents are haunting the house right now.")))
+        .children(list.map(row)))
+      .child(h_flex().pt(12).child(div().flex_1())
+        .child(this.button(t, "summon-done", "Done", true, () => closeOverlay(p.overlay))));
   }
 
   // The text dialog: a skip reason, an accomplishment, or a new task or idea.
