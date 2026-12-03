@@ -170,8 +170,9 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    // Files and Changes follow the welcome's pick; the Laboratory's Today board (mods/todo) is always offered.
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "today"];
+    // Files and Changes follow the welcome's pick; the Laboratory's Today board (mods/todo) is offered
+    // whenever the layout has its block (bin/install --without todo removes it).
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...(find(body, "today") ? ["today"] : [])];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -230,7 +231,7 @@ export default class Tabs extends View {
       .when(Boolean(shared(NOW)), el => el.child(nowChip()))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-      .child(panelButton("today", "Today", "mods/todo/flask.svg"))
+      .when(enabled.includes("today"), el => el.child(panelButton("today", "Today", "mods/todo/flask.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/haunted-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/haunted-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/haunted-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

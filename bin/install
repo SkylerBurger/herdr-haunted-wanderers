@@ -1,7 +1,11 @@
 #!/bin/zsh
 # Copies this repo's haunted files into Herdr's home (a restore). Never deletes anything there,
 # and keeps the house and wood images your layout already uses.
-# Pass --yes to skip the confirmation.
+#
+#   bin/install [--yes] [--without <mod>[,<mod>...]]...
+#
+# --yes skips the confirmation. --without leaves a mod out: it isn't copied, and the installed
+# layout uses Herdr's own mod in its place (the Laboratory's Today panel is removed instead).
 set -euo pipefail
 
 HERDR=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
@@ -9,9 +13,38 @@ REPO=${0:A:h:h}
 
 source "$REPO/bin/paths.zsh"
 
+MODS=(haunted-rooms haunted-ghosts haunted-tabs haunted-pane todo)
+# Each optional mod and the Herdr mod the layout falls back to without it ('' = remove its block).
+typeset -A STOCK=(haunted-rooms spaces haunted-ghosts agents haunted-tabs tabs haunted-pane pane todo '')
+# What each mod needs installed alongside it (they load each other's images and shared state).
+typeset -A NEEDS=(haunted-rooms haunted-ghosts haunted-tabs haunted-ghosts todo "haunted-rooms haunted-ghosts")
+
+usage() { print -u2 "Usage: bin/install [--yes] [--without <mod>[,<mod>...]]...\nMods: ${(j:, :)MODS}"; exit 1; }
+
+yes=0 without=()
+while (( $# )); do
+  case $1 in
+    --yes) yes=1 ;;
+    --without) shift; (( $# )) || usage; without+=(${(s:,:)1}) ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+for m in $without; do
+  (( ${+STOCK[$m]} )) || { print -u2 "Unknown mod: $m"; usage; }
+done
+for m in $MODS; do
+  (( ${without[(Ie)$m]} )) && continue
+  for d in ${=NEEDS[$m]:-}; do
+    (( ${without[(Ie)$d]} )) && { print -u2 "$m needs $d. Keep $d, or add --without $m."; exit 1; }
+  done
+done
+
 [[ -d "$HERDR" ]] || { print -u2 "Herdr home not found: $HERDR"; exit 1; }
 print "This overwrites the haunted files in $HERDR with the repo's copies (your background images are kept)."
-if [[ ${1:-} != --yes ]]; then
+(( ${#without} )) && print "Leaving out: ${without}"
+if (( ! yes )); then
   read -q "?Continue? [y/N] " || { print; exit 1; }
   print
 fi
@@ -20,7 +53,12 @@ live=$HERDR/$HAUNTED_LAYOUT
 kept=()
 [[ -f "$live" ]] && kept=("${(@f)$(haunted_backgrounds "$live")}")
 
+installed=()
 for p in $HAUNTED_PATHS; do
+  if [[ $p == mods/* ]]; then
+    (( ${without[(Ie)${p:t}]} )) && continue
+    installed+=($p)
+  fi
   mkdir -p "$HERDR/${p:h}"
   rsync -a --exclude '.DS_Store' "$REPO/$p" "$HERDR/${p:h}/"
 done
@@ -34,7 +72,17 @@ if (( ${#kept} == 2 )); then
   print "Kept backgrounds: $house, $wood"
 fi
 
+# Point the layout at Herdr's own mods for the ones left out.
+if (( ${#without} )); then
+  pairs=()
+  for m in $without; do [[ -n $STOCK[$m] ]] && pairs+=("\"$m\":\"$STOCK[$m]\""); done
+  json=$(jq --argjson swap "{${(j:,:)pairs}}" --argjson drop_today $(( ${without[(Ie)todo]} > 0 )) '
+    (.. | objects | select((.mod? | type) == "string" and $swap[.mod] != null)) |= (.mod = $swap[.mod])
+    | if $drop_today == 1 then (.. | objects | select(.id? == "panel-body")).children |= map(select(.id != "today")) else . end
+  ' "$live")
+  printf '%s' "$json" > "$live"
+fi
+
 print "Installed. Now run:"
-print "  herdr-app check $HERDR/mods/haunted-rooms"
-print "  herdr-app check $HERDR/mods/haunted-ghosts"
+for p in $installed; do print "  herdr-app check $HERDR/$p"; done
 print "  herdr-app do layout.switch --name haunted"

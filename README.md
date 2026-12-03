@@ -4,6 +4,125 @@ A haunted-house reskin for the [Herdr](https://herdr.dev) desktop app. Spaces be
 
 The folders mirror Herdr's home (`~/.config/herdr-app/`), so each file goes back to the same path there.
 
+## Install
+
+These steps are written so that you, or an agent like Claude Code, can follow them as is.
+
+**You need:** the Herdr desktop app (the mods are cloned from Herdr 0.1.15–0.1.16 and run on 0.1.18; open it once so `~/.config/herdr-app/` exists), zsh, `jq`, `rsync` and git. On a Mac, `brew install jq` covers the only one that's usually missing.
+
+1. **Get access and clone.** The repo is private, so ask Skyler to add you on GitHub first.
+
+   ```zsh
+   git clone https://github.com/SkylerBurger/herdr-haunted-wanderers.git ~/src/herdr-haunted-wanderers
+   cd ~/src/herdr-haunted-wanderers
+   ```
+
+2. **Pick your mods.** Read [The mods](#the-mods) and decide which ones to leave out. Installing everything is fine too.
+
+3. **Install.** This copies the files into Herdr's home. It never deletes anything there, and it keeps any backgrounds you picked before. Leave off `--without` to install every mod:
+
+   ```zsh
+   bin/install --yes                          # everything
+   bin/install --yes --without todo           # everything but the Laboratory
+   ```
+
+   Without `--yes` it asks before copying. If your Herdr home isn't `~/.config/herdr-app`, set `HERDR_APP_HOME`.
+
+4. **Check and switch.** The installer prints the commands for the mods it installed. They look like this:
+
+   ```zsh
+   herdr-app check ~/.config/herdr-app/mods/haunted-rooms   # one line per installed mod
+   herdr-app do layout.switch --name haunted
+   ```
+
+   Each check should say `check passed`. A `stranded script tasks` warning on `haunted-tabs` is expected and harmless. You can also switch layouts in Settings → Look.
+
+5. **Laboratory only:** see [Using the Laboratory](#using-the-laboratory) to finish setting it up.
+
+6. **Make it yours:** pick rooms, creatures and backgrounds as described in [Make it your own](#make-it-your-own).
+
+To update later, `git pull` and run `bin/install` again with the same `--without` options. To undo, switch back to Herdr's `main` layout (`herdr-app do layout.switch --name main`). The haunted files can stay where they are; nothing uses them unless the `haunted` layout is showing.
+
+## The mods
+
+The theme, the layout and its art are always installed. They're what makes it look haunted. Every mod is optional. When you leave one out with `--without <mod>`, the installed layout uses Herdr's own mod in its place, so you get the stock version of that part of the window.
+
+| Mod (`--without` name) | What you get | Without it, you get | Needs |
+|---|---|---|---|
+| `haunted-ghosts`: Ghosts & Ghouls | Agents in the sidebar as creatures (ghost, vampire, witch and others). Click one to name it and choose its kind | Herdr's `agents` list | — |
+| `haunted-rooms`: The House | Spaces as rooms with their own backdrops, where your agents wander while they work. A room editor (name, room, color) and Decorate for your own backgrounds | Herdr's `spaces` list | `haunted-ghosts` |
+| `haunted-tabs`: Haunted Tabs | Agent tabs show their creature, and the tab bar gets a **Today** button and a **Now** timer chip when the Laboratory is installed | Herdr's `tabs` bar | `haunted-ghosts` |
+| `haunted-pane`: Pane header | Pane headers underlined in their room's color, with the focused pane tinted | Herdr's `pane` header | — |
+| `todo`: The Laboratory | A board for the day plan from the `/todo` Claude Code skill, with done/skip, notes, timers and agents matched to items by Jira key | No Today panel | `haunted-rooms`, `haunted-ghosts`, and the `/todo` skill |
+
+"Needs" means the mod loads the other one's images or shared state, so the installer won't leave out a mod that one you kept depends on. To keep only the creatures, for example:
+
+```zsh
+bin/install --yes --without haunted-rooms,haunted-tabs,haunted-pane,todo
+```
+
+**Skip the Laboratory unless you use `/todo`.** It only draws the plan that skill writes, so without the skill it has nothing to show. The skill is the `todo` plugin in the folioguard-plugins marketplace (`https://github.com/appfolio/folioguard-plugins`), which is internal to AppFolio. Its link allowlist and Jira-key matching are also set up for AppFolio's GitHub, Jira and Google tools.
+
+### Using the Laboratory
+
+1. Install the `todo` plugin in Claude Code and run `/todo setup`, then `/todo` once to brew today's plan.
+2. Open the board with the **Today** button in the tab bar (needs `haunted-tabs`), or see [Opening it](#opening-it) for other ways.
+3. For **Re-brew in background**, copy the skill's `unattended-strict-settings.json` (in the plugin's `skills/todo/` folder, under `~/.claude/plugins/`) to `~/.config/todo/` unchanged. See [Re-brew in background](#re-brew-in-background) for why.
+
+## Make it your own
+
+You change all of this by clicking in the window, and it stays on your machine: picks live in Herdr's `shared.json` and your images in Herdr's home, never in this repo. Reinstalling with `bin/install` keeps them. For changes that mean editing code (icon sizes, creature speed, the backdrops themselves), see [Tuning](#tuning).
+
+| To change | Click | Needs |
+|---|---|---|
+| A space's room, its name and its color | The room's icon in The House | `haunted-rooms` |
+| An agent's creature and name | The creature in the agents sidebar | `haunted-ghosts` |
+| The main and side panel backgrounds | The picture button in The House header | `haunted-rooms` (or edit the layout by hand, below) |
+
+### Rooms
+
+Click a room's icon in The House to open its editor:
+
+- **Name:** what the room is called on its row (blank goes back to its kind's name, like The Library). The space keeps its own name, on the line under it; rename that from Herdr's right-click menu. Names are kept in `haunted.rooms.names`, by space id.
+- **Room:** which room the space is in, or **House decides** (the room the house gave it).
+- **Color:** one of ten (Spectral purple, Ghost green, Candle amber, Blood red, Moonlight blue, Crypt teal, Pumpkin, Rose, Bone, Slime), or **Auto**, the color the house gives it. Picks are kept in `space.colors` as `#rrggbb`; Auto drops the pick, and the space gets one of the house's colors again.
+
+The room's color tints its icon, the active room's glow ring, the active tab's outline (Haunted Tabs) and the headers of its panes (Pane header). Rooms that aren't active show their color on the icon only, so they don't pull focus.
+
+Pane borders stay the layout's gold, with the theme's accent on the focused pane: Herdr gives every pane the same border look, so a per-room border would mean rewriting the layout on each space switch.
+
+The ten rooms are The Library, The Attic, The Cellar, The Ballroom, The Kitchen, The Crypt, The Conservatory, The Study, The Laboratory and The Graveyard, each with its own backdrop. A new space goes to a room nobody is in yet; pick one by hand to put two spaces in the same room.
+
+### Creatures
+
+Click an agent's creature in the agents sidebar (Ghosts & Ghouls) to open **Name your ghoul**:
+
+- **Name:** what the agent is called, up to 40 characters ("Gertrude the Witch"). Leave it blank to go back to the creature's kind.
+- **Creature:** one of eight kinds (Ghost, Vampire, Mummy, Werewolf, Skeleton, Witch, Monster, Jack-o'-lantern), or **Let the house decide**. The house picks from the agent's terminal address, so an agent keeps the same creature until you change it.
+
+**Save** (or Enter) keeps it; **Cancel** (or Esc) doesn't. The pick shows everywhere the agent does: the sidebar, its room in The House, its tab (Haunted Tabs) and the Laboratory's items. Picks are kept in `haunted.creatures`, by terminal address, so a new terminal starts with the house's pick again.
+
+### Backgrounds
+
+The layout ships with the SVG defaults. To use your own images, click the picture button in The House header to open **Decorate**. It has a gallery for each panel:
+
+- **Main Panel:** the background behind everything
+- **Side Panel:** the background behind the sidebar
+
+Click an image to use it, drop an image from Finder onto a panel to add it, or click **×** to delete one you added (the defaults can't be deleted). **Open the images folder** opens the folder below.
+
+Each panel's images are whatever image files (PNG, JPEG, GIF, WebP or SVG) are in its folder in Herdr's home, so you can also add them with Finder:
+
+```
+~/.config/herdr-app/art/haunted/custom/
+  main-panel/
+  side-panel/
+```
+
+Dropped images keep their names, plus `-2` and so on if the name is taken. These folders stay on your machine: `art/haunted/custom/` is gitignored, `bin/pull` doesn't copy it, and `bin/pull` always writes the SVG defaults into the repo's layout, so your own picks never get committed. `bin/install` keeps the backgrounds your layout already uses.
+
+**Without The House**, there's no Decorate button. Set the images by hand in `~/.config/herdr-app/layouts/haunted.json` instead: the top-level `background.image` is the main panel and the `sidebar` node's `background.image` is the side panel, both as paths relative to Herdr's home (like `art/haunted/custom/main-panel/my-house.jpg`). `bin/install` keeps whatever you set there.
+
 ## What's here
 
 | Path | What it is |
@@ -11,7 +130,7 @@ The folders mirror Herdr's home (`~/.config/herdr-app/`), so each file goes back
 | `themes/haunted.json` | Theme: near-black purple, ghost-green accent, candle-amber cursor |
 | `layouts/haunted.json` | The layout (cloned from Herdr's `main`): SVG manor and wood backgrounds by default, see-through terminals, gilded pane frames |
 | `layouts/haunted.png` | Preview shown in Settings → Look, drawn by `tools/layout_preview.py` (`haunted.svg` is the old, unused one) |
-| `mods/haunted-rooms/` | "The House": each space is a room with its own backdrop, and its agents (its worktrees' too) walk the floor as their creatures. Click a room icon to open the room editor (see [Rooms and their colors](#rooms-and-their-colors)), a creature to go to its pane. The picture button in its header opens Decorate (see below). It also shares each space's branch (`haunted.branches`), which the Laboratory uses to match agents to plan items (cloned from `spaces`) |
+| `mods/haunted-rooms/` | "The House": each space is a room with its own backdrop, and its agents (its worktrees' too) walk the floor as their creatures. Click a room icon to open the room editor (see [Rooms and their colors](#rooms)), a creature to go to its pane. The picture button in its header opens Decorate (see below). It also shares each space's branch (`haunted.branches`), which the Laboratory uses to match agents to plan items (cloned from `spaces`) |
 | `mods/haunted-pane/` | "Pane header": each pane's header, underlined in its room's color, with the focused pane tinted and its name in that color (cloned from `pane`) |
 | `tools/room_backdrops.py` | Draws the room backdrops into `mods/haunted-rooms/backdrops/`. Not copied into Herdr |
 | `tools/layout_preview.py` | Draws `layouts/haunted.png` from the default backgrounds with headless Chrome. Not copied into Herdr |
@@ -94,45 +213,14 @@ zsh -lic "claude -p --permission-mode dontAsk --settings ~/.config/todo/unattend
 - **Your marks are kept:** when the skill re-runs the same day it rebuilds the day, and it only carries done/skip marks over from earlier days. So the board saves today's marks before the run and puts them back on the same items (by link, else title) when it succeeds. An item the new plan dropped stays dropped.
 - **What a strict run skips:** anything that asks you a question, Cupola impact numbers, and any source whose tools aren't on the allow list. With this profile that's likely Jira (a hook routes Jira reads through another skill) and the competency matrix (Google Drive's `read_file_content`). Look in the plan's Lab notebook after a run for anything that was refused, and add read tools to your copy only if you mean to.
 
-## Rooms and their colors
-
-Click a room's icon in The House to open its editor:
-
-- **Name:** what the room is called on its row (blank goes back to its kind's name, like The Library). The space keeps its own name, on the line under it; rename that from Herdr's right-click menu. Names are kept in `haunted.rooms.names`, by space id.
-- **Room:** which room the space is in, or **House decides** (the room the house gave it).
-- **Color:** one of ten (Spectral purple, Ghost green, Candle amber, Blood red, Moonlight blue, Crypt teal, Pumpkin, Rose, Bone, Slime), or **Auto**, the color the house gives it. Picks are kept in `space.colors` as `#rrggbb`; Auto drops the pick, and the space gets one of the house's colors again.
-
-The room's color tints its icon, the active room's glow ring, the active tab's outline (Haunted Tabs) and the headers of its panes (Pane header). Rooms that aren't active show their color on the icon only, so they don't pull focus.
-
-Pane borders stay the layout's gold, with the theme's accent on the focused pane: Herdr gives every pane the same border look, so a per-room border would mean rewriting the layout on each space switch.
-
-## Your own backgrounds
-
-The layout ships with the SVG defaults. To use your own images, click the picture button in The House header to open **Decorate**. It has a gallery for each panel:
-
-- **Main Panel:** the background behind everything
-- **Side Panel:** the background behind the sidebar
-
-Click an image to use it, drop an image from Finder onto a panel to add it, or click **×** to delete one you added (the defaults can't be deleted). **Open the images folder** opens the folder below.
-
-Each panel's images are whatever image files (PNG, JPEG, GIF, WebP or SVG) are in its folder in Herdr's home, so you can also add them with Finder:
-
-```
-~/.config/herdr-app/art/haunted/custom/
-  main-panel/
-  side-panel/
-```
-
-Dropped images keep their names, plus `-2` and so on if the name is taken. These folders stay on your machine: `art/haunted/custom/` is gitignored, `bin/pull` doesn't copy it, and `bin/pull` always writes the SVG defaults into the repo's layout, so your own picks never get committed. `bin/install` keeps the backgrounds your layout already uses.
-
 ## Workflow
 
 ```zsh
 bin/pull      # copy the live files from Herdr into this repo (backgrounds reset to the defaults), then commit
-bin/install   # restore: copy this repo's files into Herdr (asks first, never deletes, keeps your backgrounds)
+bin/install   # restore: copy this repo's files into Herdr (asks first, never deletes, keeps your backgrounds; --without <mod> leaves one out)
 ```
 
-After installing, run `herdr-app check` on each mod and `herdr-app do layout.switch --name haunted`.
+After installing, run the `herdr-app check` lines it prints and `herdr-app do layout.switch --name haunted`.
 
 ## Tuning
 
